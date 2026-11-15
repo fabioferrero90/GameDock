@@ -70,26 +70,41 @@ public static class GameScanner
         "431960"   // Wallpaper Engine
     };
 
-    private static IEnumerable<FoundGame> ScanSteam()
+    /// <summary>Cartelle "steamapps" di tutte le librerie di Steam.</summary>
+    public static List<string> SteamAppsFolders()
     {
+        var result = new List<string>();
         string? steam = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string
                         ?? Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", null) as string;
-        if (string.IsNullOrEmpty(steam)) yield break;
+        if (string.IsNullOrEmpty(steam)) return result;
         steam = Path.GetFullPath(steam.Replace('/', '\\'));
 
         var libraries = new List<string> { steam };
         string vdf = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
-        if (File.Exists(vdf))
+        try
         {
-            foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
-                libraries.Add(m.Groups[1].Value.Replace(@"\\", @"\"));
+            if (File.Exists(vdf))
+                foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
+                    libraries.Add(m.Groups[1].Value.Replace(@"\\", @"\"));
         }
+        catch { }
 
-        var seen = new HashSet<string>();
         foreach (var lib in libraries.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             string apps = Path.Combine(lib, "steamapps");
-            if (!Directory.Exists(apps)) continue;
+            if (Directory.Exists(apps)) result.Add(apps);
+        }
+        return result;
+    }
+
+    public static readonly string EpicManifests = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests");
+
+    private static IEnumerable<FoundGame> ScanSteam()
+    {
+        var seen = new HashSet<string>();
+        foreach (var apps in SteamAppsFolders())
+        {
             foreach (var acf in Directory.EnumerateFiles(apps, "appmanifest_*.acf"))
             {
                 string text;
@@ -127,8 +142,7 @@ public static class GameScanner
 
     private static IEnumerable<FoundGame> ScanEpic()
     {
-        string data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        string manifests = Path.Combine(data, "Epic", "EpicGamesLauncher", "Data", "Manifests");
+        string manifests = EpicManifests;
         if (!Directory.Exists(manifests)) yield break;
 
         foreach (var file in Directory.EnumerateFiles(manifests, "*.item"))
@@ -304,7 +318,7 @@ public static class GameScanner
     /// Hydra salva la libreria in un database LevelDB (%AppData%\hydralauncher\hydra-db): ogni gioco è
     /// sotto la chiave "!games!&lt;negozio&gt;:&lt;id&gt;" con titolo ed eseguibile scelto dall'utente.
     /// </summary>
-    private static IEnumerable<FoundGame> ScanHydra()
+    public static IEnumerable<FoundGame> ScanHydra()
     {
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "hydralauncher");
         string db = Path.Combine(root, "hydra-db");

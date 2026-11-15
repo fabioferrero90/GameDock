@@ -1523,6 +1523,10 @@ public partial class MainWindow : Window
             menu.Items.Add(Item(IsHorizontal ? Loc.Tr("Aggiungi divisore a destra", "Add divider on the right") : Loc.Tr("Aggiungi divisore sotto", "Add divider below"),
                 () => InsertDivider(_config.Items.IndexOf(c.Item) + 1)));
             menu.Items.Add(Item(Loc.Tr("Rimuovi dalla Dock", "Remove from Dock"),() => RemoveItemAnimated(c)));
+            if (GameUninstaller.Plan(c.Item) is { } plan)
+                menu.Items.Add(Item(_uninstalling.Contains(c.Item)
+                        ? Loc.Tr("Disinstallazione in corso…", "Uninstalling…")
+                        : Loc.Tr("Disinstalla…", "Uninstall…"), () => Uninstall(c.Item, plan)));
             menu.Items.Add(new Separator());
         }
         else if (cell?.Item.Kind == DockItemKind.Divider)
@@ -1645,8 +1649,66 @@ public partial class MainWindow : Window
         RebuildCells();
     }
 
+    // ------------------------------------------------------------------ disinstallazione
+
+    private readonly HashSet<DockItem> _uninstalling = new();
+
+    /// <summary>
+    /// Chiede conferma, avvia la disinstallazione e controlla ogni pochi secondi (per al massimo un'ora) se il gioco
+    /// è stato rimosso: in quel caso l'icona sparisce dalla dock. Non finisce tra i giochi ignorati, così se viene
+    /// reinstallato l'aggiunta automatica lo rimette.
+    /// </summary>
+    private void Uninstall(DockItem item, UninstallPlan plan)
+    {
+        _openMenus++;
+        MessageBoxResult answer;
+        try
+        {
+            answer = MessageBox.Show(this,
+                Loc.Tr($"Vuoi disinstallare \"{item.Name}\" dal PC?\n\n{plan.Description}\nQuando sarà stato rimosso, l'icona sparirà dalla dock.",
+                       $"Do you want to uninstall \"{item.Name}\" from this PC?\n\n{plan.Description}\nOnce it's removed, its icon will disappear from the dock."),
+                "GameDock", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        }
+        finally { _openMenus = Math.Max(0, _openMenus - 1); }
+        if (answer != MessageBoxResult.OK) return;
+
+        try { plan.Start(); }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { return; } // UAC annullato
+        catch (Exception ex)
+        {
+            App.Log($"Disinstallazione di {item.Name}: {ex.Message}");
+            ShowInfo(Loc.Tr($"Impossibile avviare la disinstallazione:\n{ex.Message}", $"Couldn't start the uninstall:\n{ex.Message}"));
+            return;
+        }
+        App.Log($"Disinstallazione avviata: {item.Name}");
+        if (!_uninstalling.Add(item)) return;
+
+        DateTime until = DateTime.Now.AddHours(1);
+        var watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        bool busy = false;
+        watch.Tick += async (_, _) =>
+        {
+            if (busy) return;
+            busy = true;
+            bool gone;
+            try { gone = await Task.Run(plan.IsGone); }
+            catch { gone = false; }
+            busy = false;
+
+            if (!gone && DateTime.Now < until && _config.Items.Contains(item)) return;
+            watch.Stop();
+            _uninstalling.Remove(item);
+            if (!gone || !_config.Items.Contains(item)) return;
+
+            App.Log($"Gioco disinstallato, tolto dalla dock: {item.Name}");
+            if (_cells.FirstOrDefault(c => c.Item == item) is { } cell) RemoveItemAnimated(cell, forget: false);
+            else { _config.Items.Remove(item); Save(); RebuildCells(); }
+        };
+        watch.Start();
+    }
+
     /// <summary>L'icona si rimpicciolisce e svanisce mentre lo spazio che occupava si richiude.</summary>
-    private void RemoveItemAnimated(Cell cell)
+    private void RemoveItemAnimated(Cell cell, bool forget = true)
     {
         if (!_removing.Add(cell)) return;
 
@@ -1672,7 +1734,8 @@ public partial class MainWindow : Window
         collapse.Completed += (_, _) =>
         {
             _removing.Remove(cell);
-            ForgetItem(cell.Item);
+            if (forget) ForgetItem(cell.Item);
+            else _config.Items.Remove(cell.Item);
             Save();
             RebuildCells();
         };

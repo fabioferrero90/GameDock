@@ -87,6 +87,7 @@ Puoi saltarla in qualsiasi momento: verranno usate le impostazioni predefinite. 
 | Aggiungere un elemento | Trascinalo sulla dock (anche da Esplora file, menu Start o browser) |
 | Riordinare | Trascina l'icona nella nuova posizione |
 | Rimuovere | Trascina l'icona fuori dalla dock, oppure clic destro → **Rimuovi dalla Dock** |
+| Disinstallare un gioco | Clic destro → **Disinstalla…**: Steam usa la sua disinstallazione, Epic e Xbox aprono la pagina del gioco, gli altri (GOG, Hydra, programmi) avviano il loro programma di disinstallazione. Quando il gioco è stato rimosso l'icona sparisce da sola |
 | Creare gruppi | Clic destro su un'icona → **Aggiungi divisore a sinistra/destra** (o sopra/sotto) |
 | Rinominare | Clic destro → **Rinomina…** (campo vuoto = nome originale) |
 | Cambiare icona | Clic destro → **Icona** |
@@ -230,6 +231,7 @@ dotnet run --project tools\IconGen -- Assets
 | `UiKit.cs`, `Shared.cs` | Componenti grafici condivisi, client HTTP, lettura dei collegamenti |
 | `Loc.cs` | Lingua dell'interfaccia (italiano/inglese) |
 | `GameScanner.cs`, `GameScanDialog.cs` | Ricerca dei giochi per negozio e relativa finestra |
+| `GameUninstaller.cs` | Disinstallazione dei giochi per negozio o tramite il programma registrato in Windows |
 | `LevelDbReader.cs` | Lettore LevelDB in sola lettura (libreria di Hydra) |
 | `OnlineIcons.cs`, `ExeIcons.cs`, `IconHelper.cs` | Estrazione delle icone, controllo della risoluzione, icone da Steam |
 | `Config.cs` | Modello dati, salvataggio, migrazione, avvio automatico |
