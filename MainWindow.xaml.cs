@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -239,7 +239,10 @@ public partial class MainWindow : Window
 
     private double MaxDockLength => WindowLength - 2 * EndMargin;
     private bool Overflow => BaseTotal > MaxDockLength;
-    private double MaxScroll => Math.Max(0, BaseTotal - MaxDockLength);
+    // Si può scorrere oltre le estremità: fino a quando la prima icona arriva a 1/4 dello schermo
+    // dall'inizio, o l'ultima a 1/4 dello schermo dalla fine (coordinate finestra = area di lavoro).
+    private double MinScroll => Math.Min(0, EndMargin + Pad - WindowLength / 4);
+    private double MaxScroll => Math.Max(0, EndMargin + Pad + (BaseTotal - 2 * Pad) - WindowLength * 3 / 4);
 
     /// <summary>Posizione (coordinate finestra, lungo la dock) dell'inizio della prima icona, senza lo spostamento da ingrandimento.</summary>
     private double ContentStart(double total) =>
@@ -254,8 +257,8 @@ public partial class MainWindow : Window
         bool horiz = IsHorizontal;
         if (Overflow)
         {
-            _scroll = Math.Clamp(_scroll, 0, MaxScroll);
-            _scrollTarget = Math.Clamp(_scrollTarget, 0, MaxScroll);
+            _scroll = Math.Clamp(_scroll, MinScroll, MaxScroll);
+            _scrollTarget = Math.Clamp(_scrollTarget, MinScroll, MaxScroll);
             double len = MaxDockLength, room = 800 + ItemThickness;
             if (horiz)
             {
@@ -284,7 +287,7 @@ public partial class MainWindow : Window
     {
         if (!Overflow) return;
         double step = (BaseSize + Spacing) * 1.5;
-        _scrollTarget = Math.Clamp(_scrollTarget - e.Delta / 120.0 * step, 0, MaxScroll);
+        _scrollTarget = Math.Clamp(_scrollTarget - e.Delta / 120.0 * step, MinScroll, MaxScroll);
         e.Handled = true;
     }
 
@@ -1216,7 +1219,7 @@ public partial class MainWindow : Window
             var p = e.GetPosition(DockRoot);
             double along = IsHorizontal ? p.X : p.Y;
             const double zone = 56, speed = 14;
-            if (along < zone) _scrollTarget = Math.Max(0, _scrollTarget - speed);
+            if (along < zone) _scrollTarget = Math.Max(MinScroll, _scrollTarget - speed);
             else if (along > MaxDockLength - zone) _scrollTarget = Math.Min(MaxScroll, _scrollTarget + speed);
         }
 
