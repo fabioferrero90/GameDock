@@ -85,7 +85,8 @@ public static Task<GameInfo?> GetAsync(DockItem item)
         if (familyName != null) yield return () => FromMicrosoftStoreAsync(familyName);
 
         bool epic = item.Store == GameScanner.Epic ||
-                    item.Launch?.StartsWith("com.epicgames.launcher:", StringComparison.OrdinalIgnoreCase) == true;
+                    item.Launch?.StartsWith("com.epicgames.launcher:", StringComparison.OrdinalIgnoreCase) == true ||
+                    GameLocator.Locate(item).EpicAppName != null; // collegamento a un gioco installato da Epic
         if (epic) yield return () => FromEpicAsync(name);
 
         yield return () => FromSteamAsync(item);

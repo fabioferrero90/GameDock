@@ -30,6 +30,10 @@ internal static class OnlineIcons
     public static async Task<string?> FindSteamAppIdAsync(DockItem item)
     {
         if (FromText(item.Launch) is { } fromLaunch) return fromLaunch;
+        // Eseguibile dentro una libreria di Steam: l'appid è nel manifest
+        if (GameLocator.Locate(item).SteamAppId is { } local) return local;
+        // Gioco installato da Epic: cercarlo per nome su Steam rischia di trovare un'altra edizione
+        if (GameLocator.Locate(item).EpicAppName != null && item.Store != GameScanner.Steam) return null;
 
         if (item.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(item.Path) &&
             FromText(ShellLink.Read(item.Path)?.Arguments) is { } fromLink)
@@ -62,12 +66,15 @@ private static async Task<string?> SearchStoreAsync(string name)
             string url = $"https://store.steampowered.com/api/storesearch/?term={Uri.EscapeDataString(name)}&cc=it&l=italian";
             using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
             if (!doc.RootElement.TryGetProperty("items", out var items)) return null;
-            foreach (var it in items.EnumerateArray().Take(5))
-            {
-                string found = Normalize(it.GetProperty("name").GetString() ?? "");
-                bool match = found == wanted || (wanted.Length >= 5 && found.StartsWith(wanted));
-                if (match) return it.GetProperty("id").GetRawText().Trim('"');
-            }
+            // Prima il nome identico; altrimenti, tra quelli che iniziano col nome cercato, il più corto
+            // (es. "Grand Theft Auto V" → "... Legacy" prima di "... Enhanced", che è un'altra edizione)
+            var candidates = items.EnumerateArray().Take(5)
+                .Select(it => (Name: Normalize(it.GetProperty("name").GetString() ?? ""), Id: it.GetProperty("id").GetRawText().Trim('"')))
+                .ToList();
+            var exact = candidates.FirstOrDefault(c => c.Name == wanted);
+            if (exact.Id != null) return exact.Id;
+            if (wanted.Length >= 5)
+                return candidates.Where(c => c.Name.StartsWith(wanted)).OrderBy(c => c.Name.Length).Select(c => c.Id).FirstOrDefault();
         }
         catch { }
         return null;

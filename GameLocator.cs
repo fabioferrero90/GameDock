@@ -217,6 +217,22 @@ internal static class GameLocator
 
     public static bool EpicInstalled(string appName) => EpicManifest(appName, "AppName") != null;
 
+    /// <summary>
+    /// Comando con cui avviare l'elemento tramite il suo negozio, quando è un semplice collegamento all'eseguibile
+    /// di un gioco Steam o Epic (alcuni giochi, come GTA V, rifiutano l'avvio diretto). null se non serve.
+    /// </summary>
+    public static string? StoreLaunch(DockItem item)
+    {
+        if (!string.IsNullOrEmpty(item.Launch) || item.IsFolder) return null;
+        var info = Locate(item);
+        if (info.SteamAppId != null) return $"steam://rungameid/{info.SteamAppId}";
+        if (info.EpicAppName != null &&
+            EpicManifest(info.EpicAppName, "CatalogNamespace") is { Length: > 0 } ns &&
+            EpicManifest(info.EpicAppName, "CatalogItemId") is { Length: > 0 } catalog)
+            return $"com.epicgames.launcher://apps/{ns}%3A{catalog}%3A{info.EpicAppName}?action=launch&silent=true";
+        return null;
+    }
+
     private static string? EpicManifest(string appName, string property)
     {
         if (!Directory.Exists(GameScanner.EpicManifests)) return null;

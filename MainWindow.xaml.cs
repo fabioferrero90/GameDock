@@ -1889,6 +1889,8 @@ public partial class MainWindow : Window
     {
         string path = item.Path;
         string? launch = item.Launch;
+        // Eseguibile di un gioco Steam/Epic aggiunto a mano: si avvia tramite il negozio (come farebbe il launcher)
+        if (string.IsNullOrEmpty(launch) && !asAdmin) launch = GameLocator.StoreLaunch(item);
         if (string.IsNullOrEmpty(launch) && !File.Exists(path) && !Directory.Exists(path))
         {
             MessageBox.Show(Loc.Tr($"Elemento non trovato:\n{path}", $"Item not found:\n{path}"), "GameDock", MessageBoxButton.OK, MessageBoxImage.Warning);
