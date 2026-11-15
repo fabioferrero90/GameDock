@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -57,20 +57,20 @@ internal sealed class GameScanDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = false;
         Topmost = true;
-        Title = "Cerca giochi installati";
+        Title = Loc.Tr("Cerca giochi installati", "Find installed games");
         Icon = App.AppIcon;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
 
         var title = new TextBlock
         {
-            Text = "Giochi installati",
+            Text = Loc.Tr("Giochi installati", "Installed games"),
             FontSize = 17,
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White
         };
         _status = new TextBlock
         {
-            Text = "Ricerca in Steam, Epic Games, GOG e Xbox…",
+            Text = Loc.Tr("Ricerca in Steam, Epic Games, GOG, Xbox e Hydra…", "Searching Steam, Epic Games, GOG, Xbox and Hydra…"),
             FontSize = 12.5,
             Foreground = Brush("#99FFFFFF"),
             Margin = new Thickness(0, 4, 0, 12)
@@ -94,21 +94,21 @@ internal sealed class GameScanDialog : Window
             ClipToBounds = true
         };
 
-        var all = new Button { Content = "Seleziona tutti", Style = RenameDialog.ButtonStyle("#FF3A3A40"), Margin = new Thickness(0, 0, 8, 0) };
-        var none = new Button { Content = "Nessuno", Style = RenameDialog.ButtonStyle("#FF3A3A40") };
+        var all = new Button { Content = Loc.Tr("Seleziona tutti", "Select all"),Style = RenameDialog.ButtonStyle("#FF3A3A40"), Margin = new Thickness(0, 0, 8, 0) };
+        var none = new Button { Content = Loc.Tr("Nessuno", "None"),Style = RenameDialog.ButtonStyle("#FF3A3A40") };
         all.Click += (_, _) => SetAll(true);
         none.Click += (_, _) => SetAll(false);
 
         _separate = new CheckBox
         {
-            Content = "Separa i negozi con divisori",
+            Content = Loc.Tr("Separa i negozi con divisori", "Separate stores with dividers"),
             IsChecked = true,
             Style = _checkStyle,
             Margin = new Thickness(0, 12, 0, 0)
         };
 
-        var cancel = new Button { Content = "Annulla", Style = RenameDialog.ButtonStyle("#FF3A3A40"), IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
-        _add = new Button { Content = "Aggiungi", Style = RenameDialog.ButtonStyle("#FF0A84FF"), IsDefault = true, IsEnabled = false };
+        var cancel = new Button { Content = Loc.Tr("Annulla", "Cancel"),Style = RenameDialog.ButtonStyle("#FF3A3A40"), IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
+        _add = new Button { Content = Loc.Tr("Aggiungi", "Add"),Style = RenameDialog.ButtonStyle("#FF0A84FF"), IsDefault = true, IsEnabled = false };
         _add.Click += (_, _) =>
         {
             Selected.AddRange(_rows.Where(r => r.Check.IsChecked == true && !r.AlreadyInDock).Select(r => r.Game));
@@ -165,7 +165,7 @@ internal sealed class GameScanDialog : Window
         _list.Children.Clear();
         if (games.Count == 0)
         {
-            _status.Text = "Nessun gioco trovato.";
+            _status.Text = Loc.Tr("Nessun gioco trovato.", "No games found.");
             return;
         }
 
@@ -183,8 +183,8 @@ internal sealed class GameScanDialog : Window
         }
 
         int newCount = _rows.Count(r => !r.AlreadyInDock);
-        _status.Text = $"Trovati {games.Count} giochi" +
-                       (newCount < games.Count ? $", {games.Count - newCount} già nella dock" : "") + ".";
+        _status.Text = Loc.Tr($"Trovati {games.Count} giochi", $"Found {games.Count} games") +
+                       (newCount < games.Count ? Loc.Tr($", {games.Count - newCount} già nella dock", $", {games.Count - newCount} already in the dock") : "") + ".";
         UpdateAddButton();
 
         // Icone caricate dopo aver mostrato la lista, una alla volta, per non bloccare la finestra
@@ -250,7 +250,7 @@ internal sealed class GameScanDialog : Window
             Margin = new Thickness(8, 0, 0, 0),
             Child = new TextBlock
             {
-                Text = already ? "Già nella dock" : game.Store,
+                Text = already ? Loc.Tr("Già nella dock", "Already in dock") : game.Store,
                 FontSize = 11,
                 Foreground = Brushes.White
             }
@@ -342,7 +342,7 @@ internal sealed class GameScanDialog : Window
     {
         int n = _rows.Count(r => r.Check.IsChecked == true && !r.AlreadyInDock);
         _add.IsEnabled = n > 0;
-        _add.Content = n > 0 ? $"Aggiungi ({n})" : "Aggiungi";
+        _add.Content = n > 0 ? Loc.Tr($"Aggiungi ({n})", $"Add ({n})") : Loc.Tr("Aggiungi", "Add");
         _add.Opacity = n > 0 ? 1 : 0.5;
     }
 

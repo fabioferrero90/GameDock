@@ -67,7 +67,9 @@ public partial class App : Application
         };
         SessionEnding += (_, args) => Log($"Fine sessione Windows ({args.ReasonSessionEnding})");
 
-        var window = new MainWindow(ConfigStore.Load());
+        var config = ConfigStore.Load();
+        Loc.Language = Loc.Normalize(config.Language);
+        var window = new MainWindow(config);
         window.Show();
     }
 

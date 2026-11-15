@@ -66,6 +66,9 @@ public class DockConfig
     public bool HideOnFullscreen { get; set; } = true;
     // true per le configurazioni già esistenti; false solo per quella creata al primo avvio
     public bool OnboardingCompleted { get; set; } = true;
+    public string? Language { get; set; }             // "it" o "en"; null = lingua di Windows
+    public bool GamePreview { get; set; } = true;     // anteprima del gioco al passaggio prolungato del mouse
+    public string? Monitor { get; set; }              // nome del dispositivo (es. \\.\DISPLAY2); null = schermo principale
     public List<DockItem> Items { get; set; } = new();
 }
 
@@ -113,7 +116,7 @@ public static class ConfigStore
         var config = new DockConfig { OnboardingCompleted = false };
         string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         if (File.Exists(explorer))
-            config.Items.Add(new DockItem { Kind = DockItemKind.App, Path = explorer, Name = "Esplora file" });
+            config.Items.Add(new DockItem { Kind = DockItemKind.App, Path = explorer, Name = Loc.Tr("Esplora file", "File Explorer") });
         return config;
     }
 

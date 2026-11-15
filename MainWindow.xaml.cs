@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -97,6 +97,8 @@ public partial class MainWindow : Window
         Shelf.LostMouseCapture += (_, _) => EndEdgeDrag();
 
         DockRoot.MouseRightButtonUp += DockRoot_MouseRightButtonUp;
+        DockRoot.MouseWheel += DockRoot_MouseWheel;
+        ItemsHost.RenderTransform = _scrollTransform;
         DockRoot.DragEnter += DockRoot_DragOver;
         DockRoot.DragOver += DockRoot_DragOver;
         DockRoot.DragLeave += DockRoot_DragLeave;
@@ -229,19 +231,107 @@ public partial class MainWindow : Window
 
     private double BaseTotal => 2 * Pad + _cells.Sum(c => c.BaseLength);
 
+    // ------------------------------------------------------------------ scorrimento (icone oltre la lunghezza dello schermo)
+
+    private const double EndMargin = 24;
+    private readonly TranslateTransform _scrollTransform = new();
+    private double _scroll, _scrollTarget;
+
+    private double MaxDockLength => WindowLength - 2 * EndMargin;
+    private bool Overflow => BaseTotal > MaxDockLength;
+    private double MaxScroll => Math.Max(0, BaseTotal - MaxDockLength);
+
+    /// <summary>Posizione (coordinate finestra, lungo la dock) dell'inizio della prima icona, senza lo spostamento da ingrandimento.</summary>
+    private double ContentStart(double total) =>
+        Overflow ? (WindowLength - MaxDockLength) / 2 + Pad - _scroll : (WindowLength - total) / 2 + Pad;
+
+    /// <summary>
+    /// Se le icone non entrano, la dock prende tutta la lunghezza disponibile e ritaglia il contenuto
+    /// lungo il bordo (non nel verso perpendicolare, dove servono spazio per ingrandimento e rimbalzo).
+    /// </summary>
+    private void UpdateOverflowLayout()
+    {
+        bool horiz = IsHorizontal;
+        if (Overflow)
+        {
+            _scroll = Math.Clamp(_scroll, 0, MaxScroll);
+            _scrollTarget = Math.Clamp(_scrollTarget, 0, MaxScroll);
+            double len = MaxDockLength, room = 800 + ItemThickness;
+            if (horiz)
+            {
+                DockRoot.Width = len; DockRoot.Height = double.NaN;
+                ItemsHost.HorizontalAlignment = HorizontalAlignment.Left;
+                DockRoot.Clip = new RectangleGeometry(new Rect(0, -400, len, room));
+            }
+            else
+            {
+                DockRoot.Height = len; DockRoot.Width = double.NaN;
+                ItemsHost.VerticalAlignment = VerticalAlignment.Top;
+                DockRoot.Clip = new RectangleGeometry(new Rect(-400, 0, room, len));
+            }
+        }
+        else
+        {
+            _scroll = _scrollTarget = 0;
+            DockRoot.Width = DockRoot.Height = double.NaN;
+            ItemsHost.HorizontalAlignment = EdgeHA;
+            ItemsHost.VerticalAlignment = EdgeVA;
+            DockRoot.Clip = null;
+        }
+    }
+
+    private void DockRoot_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!Overflow) return;
+        double step = (BaseSize + Spacing) * 1.5;
+        _scrollTarget = Math.Clamp(_scrollTarget - e.Delta / 120.0 * step, 0, MaxScroll);
+        e.Handled = true;
+    }
+
+    /// <summary>Avvicina lo scorrimento al valore richiesto (movimento fluido, chiamato a ogni tick).</summary>
+    private void UpdateScroll(Point c)
+    {
+        if (Math.Abs(_scrollTarget - _scroll) < 0.3) return;
+        _scroll += (_scrollTarget - _scroll) * 0.35;
+        if (Math.Abs(_scrollTarget - _scroll) < 0.3) _scroll = _scrollTarget;
+        ComputeBaseCenters();
+        UpdateCellSizes(IsInsideDock(c, 0) ? Along(c) : null);
+    }
+
     private bool IsInHotZone(Point p)
     {
         double d = EdgeDistance(p);
         if (d < -1 || d > HotZone) return false;
-        double span = Math.Max(BaseTotal + 60, 200);
+        double span = Math.Max(Math.Min(BaseTotal, MaxDockLength) + 60, 200);
         return Math.Abs(Along(p) - WindowLength / 2) <= span / 2;
     }
 
     // ------------------------------------------------------------------ layout
 
+    // ------------------------------------------------------------------ monitor
+
+    private IntPtr _monitorHandle;
+
+    /// <summary>Area di lavoro (DIP) del monitor su cui si trova la dock.</summary>
+    private Rect DockWorkArea => WorkAreaOf(Monitors.Find(_config.Monitor));
+
+    private Rect WorkAreaOf(MonitorInfo m) => new(
+        _fromDevice.Transform(new Point(m.Work.Left, m.Work.Top)),
+        _fromDevice.Transform(new Point(m.Work.Right, m.Work.Bottom)));
+
+    private void SetMonitor(string? deviceName)
+    {
+        _config.Monitor = deviceName;
+        Save();
+        HidePreview();
+        ApplyLayout();
+    }
+
     private void ApplyLayout()
     {
-        var wa = SystemParameters.WorkArea;
+        var monitor = Monitors.Find(_config.Monitor);
+        _monitorHandle = monitor.Handle;
+        var wa = WorkAreaOf(monitor);
         bool horiz = IsHorizontal;
         double extra = horiz ? Math.Max(48, BaseSize * 0.6) : 270; // spazio per etichetta e rimbalzo
         double thick = EdgeGap + ItemThickness + extra;
@@ -282,6 +372,7 @@ public partial class MainWindow : Window
         Indicator.Width = horiz ? 72 : 5;
         Indicator.Height = horiz ? 5 : 72;
 
+        EmptyHint.Text = Loc.Tr("Trascina qui app, file e cartelle", "Drop apps, files and folders here");
         EmptyHint.LayoutTransform = horiz ? Transform.Identity
             : new RotateTransform(_config.Edge == DockEdge.Left ? -90 : 90);
 
@@ -307,6 +398,7 @@ public partial class MainWindow : Window
         DockRoot.MinWidth = empty && IsHorizontal ? 260 : 0;
         DockRoot.MinHeight = empty && !IsHorizontal ? 260 : 0;
 
+        UpdateOverflowLayout();
         ComputeBaseCenters();
         UpdateCellSizes(null);
     }
@@ -418,7 +510,7 @@ public partial class MainWindow : Window
 
     private void ComputeBaseCenters()
     {
-        double pos = (WindowLength - BaseTotal) / 2 + Pad;
+        double pos = ContentStart(BaseTotal);
         foreach (var c in _cells)
         {
             c.BaseCenter = pos + c.BaseLength / 2;
@@ -447,11 +539,18 @@ public partial class MainWindow : Window
         {
             double total = 2 * Pad + _cells.Sum(c => CurrentLength(c, BaseSize));
             offset = a - MapAlong(a, total);
-            double limit = Math.Max(0, (WindowLength - total) / 2);
-            offset = Math.Clamp(offset, -limit, limit);
+            if (!Overflow)
+            {
+                double limit = Math.Max(0, (WindowLength - total) / 2);
+                offset = Math.Clamp(offset, -limit, limit);
+            }
         }
         _alongOffset = offset;
-        if (horiz) SlideTransform.X = offset; else SlideTransform.Y = offset;
+        // Senza scorrimento si sposta tutta la dock; con lo scorrimento si sposta solo il contenuto ritagliato
+        double dockShift = Overflow ? 0 : offset;
+        double contentShift = Overflow ? offset - _scroll : 0;
+        if (horiz) { SlideTransform.X = dockShift; _scrollTransform.X = contentShift; _scrollTransform.Y = 0; }
+        else { SlideTransform.Y = dockShift; _scrollTransform.Y = contentShift; _scrollTransform.X = 0; }
 
         // La trasformazione si applica subito, il layout no: senza questo le posizioni lette
         // nello stesso frame (etichetta, hit test) mescolerebbero dimensioni vecchie e offset nuovo.
@@ -461,8 +560,8 @@ public partial class MainWindow : Window
     /// <summary>Converte una coordinata del layout "a riposo" nella posizione equivalente del layout ingrandito.</summary>
     private double MapAlong(double a, double newTotal)
     {
-        double bs = (WindowLength - BaseTotal) / 2 + Pad;
-        double ns = (WindowLength - newTotal) / 2 + Pad;
+        double bs = ContentStart(BaseTotal);
+        double ns = ContentStart(newTotal);
         if (a <= bs) return ns + (a - bs);
         foreach (var c in _cells)
         {
@@ -520,8 +619,76 @@ public partial class MainWindow : Window
             }
         }
 
+        UpdateScroll(c);
         UpdateMagnification(c, busy);
         UpdateLabel(c, busy);
+        UpdatePreview(busy);
+    }
+
+    // ------------------------------------------------------------------ anteprima del gioco
+
+    private const int PreviewDelayMs = 1000;
+
+    private GamePreviewWindow? _preview;
+    private Cell? _hoverCell, _previewCell, _noPreviewCell;
+    private DateTime _hoverSince;
+    private double _hoverCenter;
+    private int _previewToken;
+    private bool _previewShown;
+
+    /// <summary>
+    /// Dopo un secondo fermi sullo stesso gioco mostra l'anteprima. I dati iniziano a caricarsi subito,
+    /// così di solito sono pronti allo scadere del secondo.
+    /// </summary>
+    private void UpdatePreview(bool busy)
+    {
+        var cell = _labelCell;
+        if (cell != _noPreviewCell) _noPreviewCell = null;
+        if (!_config.GamePreview || busy || cell == null || cell.Item.Kind != DockItemKind.App || cell == _noPreviewCell)
+        {
+            _hoverCell = null;
+            HidePreview();
+            return;
+        }
+
+        if (cell != _hoverCell)
+        {
+            _hoverCell = cell;
+            _hoverSince = DateTime.Now;
+            HidePreview();
+            _ = GameInfoService.GetAsync(cell.Item); // precarica
+            return;
+        }
+
+        if (_previewCell == cell || (DateTime.Now - _hoverSince).TotalMilliseconds < PreviewDelayMs) return;
+        _previewCell = cell;
+        _ = ShowPreviewAsync(cell, ++_previewToken);
+    }
+
+    private async Task ShowPreviewAsync(Cell cell, int token)
+    {
+        var info = await GameInfoService.GetAsync(cell.Item);
+        if (info == null || token != _previewToken || _hoverCell != cell || !_shown) return;
+
+        _preview ??= new GamePreviewWindow();
+        double reach = EdgeGap + ItemThickness + 8;
+        double anchor = (IsHorizontal ? Left : Top) + _hoverCenter;
+        _preview.ShowFor(info, _config.Edge, DockWorkArea, reach, anchor);
+        _previewShown = true;
+        NameLabel.Visibility = Visibility.Collapsed;
+
+        // La dock resta sopra l'anteprima
+        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+    }
+
+    private void HidePreview()
+    {
+        _previewToken++;
+        _previewCell = null;
+        if (!_previewShown) return;
+        _previewShown = false;
+        _preview?.FadeOut();
     }
 
     private void UpdateMagnification(Point c, bool busy)
@@ -564,7 +731,7 @@ public partial class MainWindow : Window
         if (_shown && !busy && perp >= -1 && perp <= EdgeGap + ItemThickness)
         {
             double total = 2 * Pad + _cells.Sum(x => CurrentLength(x, BaseSize));
-            double pos = (WindowLength - total) / 2 + Pad + _alongOffset;
+            double pos = ContentStart(total) + _alongOffset;
             double a = Along(c);
             foreach (var cell in _cells)
             {
@@ -597,6 +764,10 @@ public partial class MainWindow : Window
                 NameLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
             _labelCell = hovered;
         }
+        _hoverCenter = center;
+        // Con l'anteprima aperta il titolo è già mostrato lì
+        var labelVisibility = _previewShown ? Visibility.Collapsed : Visibility.Visible;
+        if (NameLabel.Visibility != labelVisibility) NameLabel.Visibility = labelVisibility;
 
         NameLabel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var size = NameLabel.DesiredSize;
@@ -675,6 +846,10 @@ public partial class MainWindow : Window
             _config.AutoHide = wizard.AutoHide;
             _config.HideOnFullscreen = wizard.HideOnFullscreen;
             _config.Magnification = wizard.Magnification;
+            _config.GamePreview = wizard.GamePreview;
+            _config.Monitor = wizard.Monitor;
+            _config.Language = wizard.Language;
+            Loc.Language = wizard.Language;
             _config.OnboardingCompleted = true;
             try { Autostart.Set(wizard.StartWithWindows); } catch { }
             App.Log("Configurazione guidata completata");
@@ -717,9 +892,9 @@ public partial class MainWindow : Window
         if (report)
         {
             string text = lowRes == 0
-                ? "Tutte le icone sono già ad alta risoluzione."
-                : $"Icone aggiornate da Steam: {improved} su {lowRes} a bassa risoluzione." +
-                  (improved < lowRes ? "\n\nPer le altre puoi usare clic destro → Icona → Scegli immagine…" : "");
+                ? Loc.Tr("Tutte le icone sono già ad alta risoluzione.", "All icons are already high resolution.")
+                : Loc.Tr($"Icone aggiornate da Steam: {improved} su {lowRes} a bassa risoluzione.", $"Icons updated from Steam: {improved} of {lowRes} low-resolution icons.") +
+                  (improved < lowRes ? Loc.Tr("\n\nPer le altre puoi usare clic destro → Icona → Scegli immagine…", "\n\nFor the others use right-click → Icon → Choose image…") : "");
             ShowInfo(text);
         }
     }
@@ -733,8 +908,8 @@ public partial class MainWindow : Window
         if (path == null)
         {
             ShowInfo(appId == null
-                ? $"Non ho trovato \"{item.Name}\" su Steam."
-                : cover ? "Steam non ha una copertina per questo gioco." : "Steam non ha un'icona per questo gioco: prova con la copertina.");
+                ? Loc.Tr($"Non ho trovato \"{item.Name}\" su Steam.", $"Couldn't find \"{item.Name}\" on Steam.")
+                : cover ? Loc.Tr("Steam non ha una copertina per questo gioco.", "Steam has no cover for this game.") : Loc.Tr("Steam non ha un'icona per questo gioco: prova con la copertina.", "Steam has no icon for this game: try the cover instead."));
             return;
         }
         item.Icon = path;
@@ -746,8 +921,8 @@ public partial class MainWindow : Window
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = $"Icona per {item.Name}",
-            Filter = "Immagini e icone|*.png;*.jpg;*.jpeg;*.bmp;*.ico;*.exe|Tutti i file|*.*"
+            Title = Loc.Tr($"Icona per {item.Name}", $"Icon for {item.Name}"),
+            Filter = Loc.Tr("Immagini e icone|*.png;*.jpg;*.jpeg;*.bmp;*.ico;*.exe|Tutti i file|*.*", "Images and icons|*.png;*.jpg;*.jpeg;*.bmp;*.ico;*.exe|All files|*.*")
         };
         _openMenus++;
         try
@@ -768,6 +943,16 @@ public partial class MainWindow : Window
         _openMenus++;
         try { MessageBox.Show(this, text, "GameDock", MessageBoxButton.OK, MessageBoxImage.Information); }
         finally { _openMenus = Math.Max(0, _openMenus - 1); }
+    }
+
+    private void SetLanguage(string language)
+    {
+        Loc.Language = language;
+        _config.Language = language;
+        Save();
+        HidePreview();
+        GameInfoService.Reset(); // descrizioni e generi vanno ricaricati nella nuova lingua
+        ApplyLayout(); // aggiorna i testi visibili; menu e finestre si creano già nella nuova lingua
     }
 
     private void Rename(Cell cell)
@@ -804,9 +989,9 @@ public partial class MainWindow : Window
         if (ShellClasses.Contains(Native.ClassName(fg))) return false;
         if (!Native.GetWindowRect(fg, out var r)) return null;
 
-        // Confronto con il monitor su cui sta la dock (lo schermo principale)
+        // Conta solo un'app a schermo intero sul monitor della dock
         IntPtr monitor = Native.MonitorFromWindow(fg, Native.MONITOR_DEFAULTTONEAREST);
-        if (monitor != Native.MonitorFromPoint(new Native.POINT(), Native.MONITOR_DEFAULTTOPRIMARY)) return false;
+        if (monitor != _monitorHandle) return false;
 
         var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
         if (!Native.GetMonitorInfo(monitor, ref info)) return null;
@@ -837,6 +1022,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            HidePreview();
             Hide();
         }
         _windowVisible = visible;
@@ -854,7 +1040,7 @@ public partial class MainWindow : Window
         var alongProp = IsHorizontal ? TranslateTransform.XProperty : TranslateTransform.YProperty;
 
         SlideTransform.BeginAnimation(alongProp, null);
-        if (!shown) { SlideTransform.SetValue(alongProp, 0.0); _alongOffset = 0; HideLabel(); }
+        if (!shown) { SlideTransform.SetValue(alongProp, 0.0); _alongOffset = 0; HideLabel(); HidePreview(); }
 
         if (animate)
         {
@@ -885,7 +1071,7 @@ public partial class MainWindow : Window
         string? launch = cell.Item.Launch;
         if (string.IsNullOrEmpty(launch) && !File.Exists(path) && !Directory.Exists(path))
         {
-            MessageBox.Show($"Elemento non trovato:\n{path}", "GameDock", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(Loc.Tr($"Elemento non trovato:\n{path}", $"Item not found:\n{path}"), "GameDock", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -907,6 +1093,8 @@ public partial class MainWindow : Window
                 if (asAdmin) psi.Verb = "runas";
             }
             Process.Start(psi);
+            HidePreview();
+            _noPreviewCell = cell; // niente anteprima finché il mouse resta sull'icona appena avviata
             Bounce(cell);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
@@ -915,7 +1103,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Impossibile aprire \"{cell.Item.Name}\":\n{ex.Message}", "GameDock",
+            MessageBox.Show(Loc.Tr($"Impossibile aprire \"{cell.Item.Name}\":\n{ex.Message}", $"Couldn't open \"{cell.Item.Name}\":\n{ex.Message}"), "GameDock",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -954,16 +1142,21 @@ public partial class MainWindow : Window
         var p = CursorScreen();
         if ((p - _edgeDragStart).Length < 40) return;
 
-        var wa = SystemParameters.WorkArea;
+        // Il monitor sotto al cursore: trascinando la dock su un altro schermo ci si sposta sopra
+        Native.GetCursorPos(out var px);
+        var monitor = Monitors.At(px.X, px.Y) ?? Monitors.Find(_config.Monitor);
+        var wa = WorkAreaOf(monitor);
         var distances = new (DockEdge edge, double d)[]
         {
             (DockEdge.Left, p.X - wa.Left), (DockEdge.Right, wa.Right - p.X),
             (DockEdge.Top, p.Y - wa.Top), (DockEdge.Bottom, wa.Bottom - p.Y)
         };
         var nearest = distances.MinBy(x => x.d).edge;
-        if (nearest != _config.Edge)
+        bool monitorChanged = monitor.Handle != _monitorHandle;
+        if (nearest != _config.Edge || monitorChanged)
         {
             _config.Edge = nearest;
+            if (monitorChanged) _config.Monitor = monitor.IsPrimary ? null : monitor.DeviceName;
             ApplyLayout();
         }
     }
@@ -1016,6 +1209,17 @@ public partial class MainWindow : Window
         else { e.Effects = DragDropEffects.None; return; }
 
         if (!_internalDrag) _externalDragOver = true;
+
+        // Con la lista più lunga dello schermo, vicino alle estremità scorre da sola
+        if (Overflow)
+        {
+            var p = e.GetPosition(DockRoot);
+            double along = IsHorizontal ? p.X : p.Y;
+            const double zone = 56, speed = 14;
+            if (along < zone) _scrollTarget = Math.Max(0, _scrollTarget - speed);
+            else if (along > MaxDockLength - zone) _scrollTarget = Math.Min(MaxScroll, _scrollTarget + speed);
+        }
+
         ShowPlaceholder(ComputeInsertIndex(e.GetPosition(ItemsHost)));
     }
 
@@ -1053,7 +1257,7 @@ public partial class MainWindow : Window
             try { paths = new[] { LinkShortcuts.CreateShortcut(e.Data, url) }; }
             catch (Exception ex)
             {
-                MessageBox.Show($"Impossibile creare il collegamento:\n{ex.Message}", "GameDock",
+                MessageBox.Show(Loc.Tr($"Impossibile creare il collegamento:\n{ex.Message}", $"Couldn't create the shortcut:\n{ex.Message}"), "GameDock",
                     MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -1134,54 +1338,54 @@ public partial class MainWindow : Window
         if (cell?.Item.Kind == DockItemKind.App)
         {
             var c = cell;
-            menu.Items.Add(Item("Apri", () => Launch(c, false)));
+            menu.Items.Add(Item(Loc.Tr("Apri", "Open"), () => Launch(c, false)));
             string ext = Path.GetExtension(c.Item.Path).ToLowerInvariant();
             if (string.IsNullOrEmpty(c.Item.Launch) && ext is ".exe" or ".lnk" or ".bat" or ".cmd" or ".msc")
-                menu.Items.Add(Item("Esegui come amministratore", () => Launch(c, true)));
-            menu.Items.Add(Item("Rinomina…", () => Rename(c)));
-            var iconMenu = new MenuItem { Header = "Icona" };
-            iconMenu.Items.Add(Item("Icona ufficiale da Steam", () => _ = SetOnlineIconAsync(c.Item, cover: false)));
-            iconMenu.Items.Add(Item("Copertina da Steam", () => _ = SetOnlineIconAsync(c.Item, cover: true)));
-            iconMenu.Items.Add(Item("Scegli immagine…", () => ChooseIconFile(c.Item)));
+                menu.Items.Add(Item(Loc.Tr("Esegui come amministratore", "Run as administrator"), () => Launch(c, true)));
+            menu.Items.Add(Item(Loc.Tr("Rinomina…", "Rename…"), () => Rename(c)));
+            var iconMenu = new MenuItem { Header = Loc.Tr("Icona", "Icon") };
+            iconMenu.Items.Add(Item(Loc.Tr("Icona ufficiale da Steam", "Official icon from Steam"),() => _ = SetOnlineIconAsync(c.Item, cover: false)));
+            iconMenu.Items.Add(Item(Loc.Tr("Copertina da Steam", "Cover from Steam"),() => _ = SetOnlineIconAsync(c.Item, cover: true)));
+            iconMenu.Items.Add(Item(Loc.Tr("Scegli immagine…", "Choose image…"),() => ChooseIconFile(c.Item)));
             iconMenu.Items.Add(new Separator());
-            iconMenu.Items.Add(Item("Ripristina icona originale", () =>
+            iconMenu.Items.Add(Item(Loc.Tr("Ripristina icona originale", "Restore original icon"),() =>
             {
                 c.Item.Icon = c.Item.DefaultIcon;
                 Save();
                 RebuildCells();
             }));
             menu.Items.Add(iconMenu);
-            menu.Items.Add(Item("Mostra in Esplora file", () => RevealInExplorer(c.Item.Path)));
+            menu.Items.Add(Item(Loc.Tr("Mostra in Esplora file", "Show in File Explorer"),() => RevealInExplorer(c.Item.Path)));
             menu.Items.Add(new Separator());
-            menu.Items.Add(Item(IsHorizontal ? "Aggiungi divisore a sinistra" : "Aggiungi divisore sopra",
+            menu.Items.Add(Item(IsHorizontal ? Loc.Tr("Aggiungi divisore a sinistra", "Add divider on the left") : Loc.Tr("Aggiungi divisore sopra", "Add divider above"),
                 () => InsertDivider(_config.Items.IndexOf(c.Item))));
-            menu.Items.Add(Item(IsHorizontal ? "Aggiungi divisore a destra" : "Aggiungi divisore sotto",
+            menu.Items.Add(Item(IsHorizontal ? Loc.Tr("Aggiungi divisore a destra", "Add divider on the right") : Loc.Tr("Aggiungi divisore sotto", "Add divider below"),
                 () => InsertDivider(_config.Items.IndexOf(c.Item) + 1)));
-            menu.Items.Add(Item("Rimuovi dalla Dock", () => RemoveItemAnimated(c)));
+            menu.Items.Add(Item(Loc.Tr("Rimuovi dalla Dock", "Remove from Dock"),() => RemoveItemAnimated(c)));
             menu.Items.Add(new Separator());
         }
         else if (cell?.Item.Kind == DockItemKind.Divider)
         {
             var c = cell;
-            menu.Items.Add(Item("Rimuovi divisore", () => RemoveItemAnimated(c)));
+            menu.Items.Add(Item(Loc.Tr("Rimuovi divisore", "Remove divider"),() => RemoveItemAnimated(c)));
             menu.Items.Add(new Separator());
         }
         else
         {
-            menu.Items.Add(Item("Aggiungi divisore", () => InsertDivider(_config.Items.Count)));
+            menu.Items.Add(Item(Loc.Tr("Aggiungi divisore", "Add divider"),() => InsertDivider(_config.Items.Count)));
             menu.Items.Add(new Separator());
         }
 
-        menu.Items.Add(Item("Cerca giochi installati…", ScanGames));
-        menu.Items.Add(Item("Configurazione guidata…", ShowOnboarding));
-        menu.Items.Add(Item("Migliora icone a bassa risoluzione", () => _ = ImproveIconsAsync(_config.Items.ToList(), report: true)));
+        menu.Items.Add(Item(Loc.Tr("Cerca giochi installati…", "Find installed games…"), ScanGames));
+        menu.Items.Add(Item(Loc.Tr("Configurazione guidata…", "Setup wizard…"), ShowOnboarding));
+        menu.Items.Add(Item(Loc.Tr("Migliora icone a bassa risoluzione", "Improve low-resolution icons"),() => _ = ImproveIconsAsync(_config.Items.ToList(), report: true)));
         menu.Items.Add(new Separator());
 
-        var position = new MenuItem { Header = "Posizione sullo schermo" };
+        var position = new MenuItem { Header = Loc.Tr("Posizione sullo schermo", "Screen position") };
         foreach (var (edge, label) in new[]
                  {
-                     (DockEdge.Bottom, "In basso"), (DockEdge.Top, "In alto"),
-                     (DockEdge.Left, "A sinistra"), (DockEdge.Right, "A destra")
+                     (DockEdge.Bottom, Loc.Tr("In basso", "Bottom")), (DockEdge.Top, Loc.Tr("In alto", "Top")),
+                     (DockEdge.Left, Loc.Tr("A sinistra", "Left")), (DockEdge.Right, Loc.Tr("A destra", "Right"))
                  })
         {
             var e2 = edge;
@@ -1189,8 +1393,21 @@ public partial class MainWindow : Window
         }
         menu.Items.Add(position);
 
-        var sizes = new MenuItem { Header = "Dimensione icone" };
-        foreach (var (size, label) in new[] { (40.0, "Piccole"), (52.0, "Medie"), (64.0, "Grandi"), (80.0, "Molto grandi") })
+        var monitors = Monitors.All();
+        if (monitors.Count > 1)
+        {
+            var screens = new MenuItem { Header = Loc.Tr("Schermo", "Display") };
+            for (int i = 0; i < monitors.Count; i++)
+            {
+                var m = monitors[i];
+                screens.Items.Add(Item(Monitors.Label(m, i), () => SetMonitor(m.IsPrimary ? null : m.DeviceName),
+                    m.Handle == _monitorHandle));
+            }
+            menu.Items.Add(screens);
+        }
+
+        var sizes = new MenuItem { Header = Loc.Tr("Dimensione icone", "Icon size") };
+        foreach (var (size, label) in new[] { (40.0, Loc.Tr("Piccole", "Small")), (52.0, Loc.Tr("Medie", "Medium")), (64.0, Loc.Tr("Grandi", "Large")), (80.0, Loc.Tr("Molto grandi", "Extra large")) })
         {
             var s2 = size;
             sizes.Items.Add(Item(label, () => { _config.IconSize = s2; Save(); ApplyLayout(); },
@@ -1198,25 +1415,38 @@ public partial class MainWindow : Window
         }
         menu.Items.Add(sizes);
 
-        menu.Items.Add(Item("Ingrandimento al passaggio", () =>
+        menu.Items.Add(Item(Loc.Tr("Ingrandimento al passaggio", "Magnify on hover"),() =>
         {
             _config.Magnification = !_config.Magnification; Save(); ApplyLayout();
         }, _config.Magnification));
-        menu.Items.Add(Item("Nascondi automaticamente", () =>
+        menu.Items.Add(Item(Loc.Tr("Nascondi automaticamente", "Auto-hide"),() =>
         {
             _config.AutoHide = !_config.AutoHide; Save(); SetShown(true, true);
         }, _config.AutoHide));
-        menu.Items.Add(Item("Nascondi con app a schermo intero", () =>
+        menu.Items.Add(Item(Loc.Tr("Nascondi con app a schermo intero", "Hide with fullscreen apps"),() =>
         {
             _config.HideOnFullscreen = !_config.HideOnFullscreen; Save();
         }, _config.HideOnFullscreen));
         bool autostart = Autostart.IsEnabled;
-        menu.Items.Add(Item("Avvia con Windows", () =>
+        menu.Items.Add(Item(Loc.Tr("Avvia con Windows", "Start with Windows"),() =>
         {
             try { Autostart.Set(!autostart); } catch { }
         }, autostart));
+        menu.Items.Add(Item(Loc.Tr("Anteprima del gioco al passaggio", "Game preview on hover"), () =>
+        {
+            _config.GamePreview = !_config.GamePreview; Save();
+            if (!_config.GamePreview) HidePreview();
+        }, _config.GamePreview));
+
+        var language = new MenuItem { Header = "Lingua / Language" };
+        foreach (var (code, label) in new[] { (Loc.Italian, "Italiano"), (Loc.English, "English") })
+        {
+            var lang = code;
+            language.Items.Add(Item(label, () => SetLanguage(lang), Loc.Language == code));
+        }
+        menu.Items.Add(language);
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Esci da GameDock", () =>
+        menu.Items.Add(Item(Loc.Tr("Esci da GameDock", "Quit GameDock"),() =>
         {
             App.Log("Uscita dal menu");
             _exiting = true;

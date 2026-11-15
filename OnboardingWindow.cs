@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,6 +21,7 @@ internal sealed class OnboardingWindow : Window
     private readonly Button _back, _next;
     private readonly Style _checkStyle = GameScanDialog.CheckStyle();
     private int _index;
+    private TextBlock? _skip;
 
     // Scelte dell'utente, applicate dalla dock alla fine
     public DockEdge Edge { get; private set; }
@@ -31,6 +32,9 @@ internal sealed class OnboardingWindow : Window
     public bool StartWithWindows { get; private set; } = true;
     public List<FoundGame> Games { get; private set; } = new();
     public bool SeparateStores { get; private set; } = true;
+    public bool GamePreview { get; private set; } = true;
+    public string Language { get; private set; } = Loc.Language;
+    public string? Monitor { get; private set; }
 
     public OnboardingWindow(DockConfig config)
     {
@@ -40,6 +44,8 @@ internal sealed class OnboardingWindow : Window
         AutoHide = config.AutoHide;
         HideOnFullscreen = config.HideOnFullscreen;
         Magnification = config.Magnification;
+        GamePreview = config.GamePreview;
+        Monitor = config.Monitor;
         try { StartWithWindows = Autostart.IsEnabled || !config.OnboardingCompleted; } catch { }
 
         WindowStyle = WindowStyle.None;
@@ -49,12 +55,12 @@ internal sealed class OnboardingWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Topmost = true;
-        Title = "Benvenuto in GameDock";
+        Title = "GameDock";
         Icon = App.AppIcon;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
 
         _page.Width = 560;
-        _page.Height = 400;
+        _page.Height = 470;
 
         _back = new Button { Content = "Indietro", Style = RenameDialog.ButtonStyle("#FF3A3A40"), Margin = new Thickness(0, 0, 8, 0) };
         _next = new Button { Content = "Avanti", Style = RenameDialog.ButtonStyle("#FF0A84FF"), IsDefault = true };
@@ -65,15 +71,15 @@ internal sealed class OnboardingWindow : Window
             else Go(_index + 1);
         };
 
-        var skip = new TextBlock
+        var skip = _skip = new TextBlock
         {
-            Text = "Salta",
+            Text = Loc.Tr("Salta", "Skip"),
             Foreground = Brush("#80FFFFFF"),
             FontSize = 12.5,
             Cursor = Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 16, 0),
-            ToolTip = "Usa le impostazioni predefinite"
+            ToolTip = Loc.Tr("Usa le impostazioni predefinite", "Use the default settings")
         };
         skip.MouseLeftButtonUp += (_, _) => DialogResult = true;
 
@@ -137,7 +143,9 @@ internal sealed class OnboardingWindow : Window
             new DoubleAnimation(0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
 
         _back.Visibility = _index == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _next.Content = _index switch { 0 => "Inizia", PageCount - 1 => "Fine", _ => "Avanti" };
+        _next.Content = _index switch { 0 => Loc.Tr("Inizia", "Get started"), PageCount - 1 => Loc.Tr("Fine", "Done"), _ => Loc.Tr("Avanti", "Next") };
+        _back.Content = Loc.Tr("Indietro", "Back");
+        if (_skip != null) _skip.Text = Loc.Tr("Salta", "Skip");
 
         _dots.Children.Clear();
         for (int i = 0; i < PageCount; i++)
@@ -161,13 +169,40 @@ internal sealed class OnboardingWindow : Window
         var logo = new Image { Source = App.AppIconLarge, Width = 112, Height = 112, Margin = new Thickness(0, 0, 0, 18) };
         RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
         panel.Children.Add(logo);
-        panel.Children.Add(Heading("Benvenuto in GameDock", center: true));
-        panel.Children.Add(Text("La tua dock in stile macOS per Windows, pensata per i giochi.\n" +
+        panel.Children.Add(Heading(Loc.Tr("Benvenuto in GameDock", "Welcome to GameDock"), center: true));
+        panel.Children.Add(Text(Loc.Tr("La tua dock in stile macOS per Windows, pensata per i giochi.\n" +
                                 "In pochi passaggi scegli dove metterla, aggiungi i giochi installati e decidi come deve comportarsi.",
+                                "Your macOS-style dock for Windows, built for games.\n" +
+                                "In a few steps choose where to place it, add your installed games and decide how it should behave."),
             center: true, margin: new Thickness(30, 10, 30, 0)));
+
+        // Scelta della lingua: aggiorna subito tutta la procedura
+        var languages = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 20, 0, 0) };
+        foreach (var (code, label) in new[] { (Loc.Italian, "Italiano"), (Loc.English, "English") })
+        {
+            string lang = code;
+            bool selected = Loc.Language == code;
+            var pill = new Border
+            {
+                Padding = new Thickness(16, 6, 16, 7),
+                Margin = new Thickness(4, 0, 4, 0),
+                CornerRadius = new CornerRadius(8),
+                Cursor = Cursors.Hand,
+                Background = selected ? Brush("#FF0A84FF") : Brush("#FF2C2C32"),
+                Child = new TextBlock { Text = label, Foreground = Brushes.White, FontSize = 13 }
+            };
+            pill.MouseLeftButtonUp += (_, _) =>
+            {
+                Loc.Language = lang;
+                Language = lang;
+                Go(_index);
+            };
+            languages.Children.Add(pill);
+        }
+        panel.Children.Add(languages);
         panel.Children.Add(new TextBlock
         {
-            Text = $"Versione {App.VersionText}",
+            Text = Loc.Tr($"Versione {App.VersionText}", $"Version {App.VersionText}"),
             Foreground = Brush("#59FFFFFF"),
             FontSize = 11.5,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -179,15 +214,15 @@ internal sealed class OnboardingWindow : Window
     private FrameworkElement PositionPage()
     {
         var panel = new StackPanel();
-        panel.Children.Add(Heading("Dove vuoi la dock?"));
-        panel.Children.Add(Text("Potrai spostarla in qualsiasi momento trascinandone lo sfondo verso un altro lato dello schermo.",
+        panel.Children.Add(Heading(Loc.Tr("Dove vuoi la dock?", "Where do you want the dock?")));
+        panel.Children.Add(Text(Loc.Tr("Potrai spostarla in qualsiasi momento trascinandone lo sfondo verso un altro lato dello schermo.", "You can move it at any time by dragging its background to another edge of the screen."),
             margin: new Thickness(0, 6, 0, 16)));
 
         var edges = new WrapPanel();
         foreach (var (edge, label) in new[]
                  {
-                     (DockEdge.Bottom, "In basso"), (DockEdge.Left, "A sinistra"),
-                     (DockEdge.Right, "A destra"), (DockEdge.Top, "In alto")
+                     (DockEdge.Bottom, Loc.Tr("In basso", "Bottom")), (DockEdge.Left, Loc.Tr("A sinistra", "Left")),
+                     (DockEdge.Right, Loc.Tr("A destra", "Right")), (DockEdge.Top, Loc.Tr("In alto", "Top"))
                  })
         {
             var e = edge;
@@ -195,9 +230,34 @@ internal sealed class OnboardingWindow : Window
         }
         panel.Children.Add(edges);
 
-        panel.Children.Add(Subtitle("Dimensione delle icone", new Thickness(0, 18, 0, 8)));
+        var monitors = Monitors.All();
+        if (monitors.Count > 1)
+        {
+            panel.Children.Add(Subtitle(Loc.Tr("Schermo", "Display"), new Thickness(0, 16, 0, 8)));
+            var current = Monitors.Find(Monitor);
+            var screens = new WrapPanel();
+            for (int i = 0; i < monitors.Count; i++)
+            {
+                var m = monitors[i];
+                bool selected = m.Handle == current.Handle;
+                var pill = new Border
+                {
+                    Padding = new Thickness(14, 6, 14, 7),
+                    Margin = new Thickness(0, 0, 8, 8),
+                    CornerRadius = new CornerRadius(8),
+                    Cursor = Cursors.Hand,
+                    Background = selected ? Brush("#FF0A84FF") : Brush("#FF2C2C32"),
+                    Child = new TextBlock { Text = Monitors.Label(m, i), Foreground = Brushes.White, FontSize = 13 }
+                };
+                pill.MouseLeftButtonUp += (_, _) => { Monitor = m.IsPrimary ? null : m.DeviceName; Go(_index); };
+                screens.Children.Add(pill);
+            }
+            panel.Children.Add(screens);
+        }
+
+        panel.Children.Add(Subtitle(Loc.Tr("Dimensione delle icone", "Icon size"), new Thickness(0, 18, 0, 8)));
         var sizes = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var (size, label) in new[] { (40.0, "Piccole"), (52.0, "Medie"), (64.0, "Grandi"), (80.0, "Molto grandi") })
+        foreach (var (size, label) in new[] { (40.0, Loc.Tr("Piccole", "Small")), (52.0, Loc.Tr("Medie", "Medium")), (64.0, Loc.Tr("Grandi", "Large")), (80.0, Loc.Tr("Molto grandi", "Extra large")) })
         {
             double s = size;
             bool selected = Math.Abs(IconSize - size) < 0.5;
@@ -220,9 +280,11 @@ internal sealed class OnboardingWindow : Window
     private FrameworkElement GamesPage()
     {
         var panel = new StackPanel();
-        panel.Children.Add(Heading("Aggiungi i tuoi giochi"));
-        panel.Children.Add(Text("GameDock trova i giochi installati con Steam, Epic Games, GOG, Xbox (Game Pass) e Hydra Launcher. " +
+        panel.Children.Add(Heading(Loc.Tr("Aggiungi i tuoi giochi", "Add your games")));
+        panel.Children.Add(Text(Loc.Tr("GameDock trova i giochi installati con Steam, Epic Games, GOG, Xbox (Game Pass) e Hydra Launcher. " +
                                 "Si avviano tramite il loro launcher, così ore di gioco e obiettivi restano registrati.",
+                                "GameDock finds games installed with Steam, Epic Games, GOG, Xbox (Game Pass) and Hydra Launcher. " +
+                                "They launch through their own launcher, so playtime and achievements keep being tracked."),
             margin: new Thickness(0, 6, 0, 18)));
 
         var stores = new WrapPanel { Margin = new Thickness(0, 0, 0, 22) };
@@ -245,7 +307,7 @@ internal sealed class OnboardingWindow : Window
 
         var scan = new Button
         {
-            Content = Games.Count == 0 ? "Cerca giochi installati…" : "Cambia selezione…",
+            Content = Games.Count == 0 ? Loc.Tr("Cerca giochi installati…", "Find installed games…") : Loc.Tr("Cambia selezione…", "Change selection…"),
             Style = RenameDialog.ButtonStyle("#FF0A84FF"),
             HorizontalAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(20, 9, 20, 10)
@@ -263,8 +325,8 @@ internal sealed class OnboardingWindow : Window
         panel.Children.Add(scan);
 
         panel.Children.Add(Text(Games.Count == 0
-                ? "Puoi anche saltare questo passaggio: la scansione è sempre disponibile dal menu della dock (clic destro)."
-                : $"✓  {Games.Count} giochi pronti per essere aggiunti alla dock.",
+                ? Loc.Tr("Puoi anche saltare questo passaggio: la scansione è sempre disponibile dal menu della dock (clic destro).", "You can also skip this step: the scan is always available from the dock menu (right-click).")
+                : Loc.Tr($"✓  {Games.Count} giochi pronti per essere aggiunti alla dock.", $"✓  {Games.Count} games ready to be added to the dock."),
             margin: new Thickness(0, 14, 0, 0),
             color: Games.Count == 0 ? "#99FFFFFF" : "#FF5EE08A"));
         return panel;
@@ -273,20 +335,23 @@ internal sealed class OnboardingWindow : Window
     private FrameworkElement BehaviourPage()
     {
         var panel = new StackPanel();
-        panel.Children.Add(Heading("Come deve comportarsi?"));
-        panel.Children.Add(Text("Puoi cambiare tutto più avanti con un clic destro sulla dock.", margin: new Thickness(0, 6, 0, 16)));
+        panel.Children.Add(Heading(Loc.Tr("Come deve comportarsi?", "How should it behave?")));
+        panel.Children.Add(Text(Loc.Tr("Puoi cambiare tutto più avanti con un clic destro sulla dock.", "You can change everything later with a right-click on the dock."),margin: new Thickness(0, 6, 0, 16)));
 
-        panel.Children.Add(Toggle("Nascondi automaticamente",
-            "La dock scorre fuori dallo schermo quando non la usi; un piccolo indicatore sul bordo mostra dove richiamarla.",
+        panel.Children.Add(Toggle(Loc.Tr("Nascondi automaticamente", "Auto-hide"),
+            Loc.Tr("La dock scorre fuori dallo schermo quando non la usi; un piccolo indicatore sul bordo mostra dove richiamarla.", "The dock slides off screen when you're not using it; a small indicator on the edge shows where to bring it back."),
             AutoHide, v => AutoHide = v));
-        panel.Children.Add(Toggle("Nascondi con app a schermo intero",
-            "Sparisce durante giochi, video e browser a schermo intero.",
+        panel.Children.Add(Toggle(Loc.Tr("Nascondi con app a schermo intero", "Hide with fullscreen apps"),
+            Loc.Tr("Sparisce durante giochi, video e browser a schermo intero.", "Disappears during fullscreen games, videos and browsers."),
             HideOnFullscreen, v => HideOnFullscreen = v));
-        panel.Children.Add(Toggle("Ingrandimento al passaggio",
-            "Le icone si ingrandiscono sotto il mouse, come su macOS.",
+        panel.Children.Add(Toggle(Loc.Tr("Ingrandimento al passaggio", "Magnify on hover"),
+            Loc.Tr("Le icone si ingrandiscono sotto il mouse, come su macOS.", "Icons grow under the mouse, like on macOS."),
             Magnification, v => Magnification = v));
-        panel.Children.Add(Toggle("Avvia con Windows",
-            "GameDock parte da solo quando accedi.",
+        panel.Children.Add(Toggle(Loc.Tr("Anteprima del gioco", "Game preview"),
+            Loc.Tr("Tieni il mouse su un gioco per un secondo per vederne copertina e informazioni.", "Hold the mouse over a game for a second to see its cover and details."),
+            GamePreview, v => GamePreview = v));
+        panel.Children.Add(Toggle(Loc.Tr("Avvia con Windows", "Start with Windows"),
+            Loc.Tr("GameDock parte da solo quando accedi.", "GameDock starts automatically when you sign in."),
             StartWithWindows, v => StartWithWindows = v));
         return panel;
     }
@@ -294,18 +359,19 @@ internal sealed class OnboardingWindow : Window
     private FrameworkElement DonePage()
     {
         var panel = new StackPanel();
-        panel.Children.Add(Heading("Tutto pronto!"));
-        panel.Children.Add(Text("Qualche trucco per iniziare:", margin: new Thickness(0, 6, 0, 14)));
+        panel.Children.Add(Heading(Loc.Tr("Tutto pronto!", "All set!")));
+        panel.Children.Add(Text(Loc.Tr("Qualche trucco per iniziare:", "A few tips to get started:"),margin: new Thickness(0, 6, 0, 14)));
 
         foreach (var (title, text) in new[]
                  {
-                     ("Aggiungi", "Trascina sulla dock giochi, programmi, cartelle o link dal browser."),
-                     ("Organizza", "Trascina le icone per riordinarle; clic destro → Aggiungi divisore per creare gruppi."),
-                     ("Rimuovi", "Trascina un'icona fuori dalla dock e rilascia: sparisce in una nuvoletta."),
-                     ("Personalizza", "Clic destro su un gioco per rinominarlo o cambiarne l'icona (anche da Steam)."),
-                     ("Richiama", AutoHide
-                         ? "Porta il mouse sul bordo dello schermo, vicino all'indicatore, per far comparire la dock."
-                         : "La dock resta sempre visibile sul bordo che hai scelto.")
+                     (Loc.Tr("Aggiungi", "Add"), Loc.Tr("Trascina sulla dock giochi, programmi, cartelle o link dal browser.", "Drag games, apps, folders or browser links onto the dock.")),
+                     (Loc.Tr("Organizza", "Organize"), Loc.Tr("Trascina le icone per riordinarle; clic destro → Aggiungi divisore per creare gruppi.", "Drag icons to reorder them; right-click → Add divider to create groups.")),
+                     (Loc.Tr("Rimuovi", "Remove"), Loc.Tr("Trascina un'icona fuori dalla dock e rilascia: sparisce in una nuvoletta.", "Drag an icon out of the dock and release: it vanishes in a puff.")),
+                     (Loc.Tr("Personalizza", "Customize"), Loc.Tr("Clic destro su un gioco per rinominarlo o cambiarne l'icona (anche da Steam).", "Right-click a game to rename it or change its icon (also from Steam).")),
+                     (Loc.Tr("Anteprima", "Preview"), Loc.Tr("Tieni il mouse su un gioco per un secondo: compaiono copertina e informazioni.", "Hold the mouse over a game for a second: its cover and details appear.")),
+                     (Loc.Tr("Richiama", "Reveal"), AutoHide
+                         ? Loc.Tr("Porta il mouse sul bordo dello schermo, vicino all'indicatore, per far comparire la dock.", "Move the mouse to the screen edge, near the indicator, to bring up the dock.")
+                         : Loc.Tr("La dock resta sempre visibile sul bordo che hai scelto.", "The dock stays visible on the edge you chose."))
                  })
         {
             var row = new Grid { Margin = new Thickness(0, 0, 0, 10) };
@@ -318,7 +384,7 @@ internal sealed class OnboardingWindow : Window
             row.Children.Add(d);
             panel.Children.Add(row);
         }
-        panel.Children.Add(Text("Per rivedere questa procedura: clic destro sulla dock → Configurazione guidata.",
+        panel.Children.Add(Text(Loc.Tr("Per rivedere questa procedura: clic destro sulla dock → Configurazione guidata.", "To see this again: right-click the dock → Setup wizard."),
             margin: new Thickness(0, 12, 0, 0), color: "#80FFFFFF"));
         return panel;
     }

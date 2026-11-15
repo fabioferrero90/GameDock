@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
@@ -24,13 +24,13 @@ internal sealed class RenameDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = false;
         Topmost = true;
-        Title = "Rinomina";
+        Title = Loc.Tr("Rinomina", "Rename");
         Icon = App.AppIcon;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
 
         var title = new TextBlock
         {
-            Text = "Rinomina",
+            Text = Loc.Tr("Rinomina", "Rename"),
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White,
@@ -53,7 +53,7 @@ internal sealed class RenameDialog : Window
 
         var hint = new TextBlock
         {
-            Text = $"Lascia vuoto per ripristinare \"{original}\"",
+            Text = Loc.Tr($"Lascia vuoto per ripristinare \"{original}\"", $"Leave empty to restore \"{original}\""),
             FontSize = 11.5,
             Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)),
             Margin = new Thickness(0, 6, 0, 0),
@@ -61,8 +61,8 @@ internal sealed class RenameDialog : Window
             TextTrimming = TextTrimming.CharacterEllipsis
         };
 
-        var cancel = new Button { Content = "Annulla", Style = ButtonStyle("#FF3A3A40"), IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
-        var save = new Button { Content = "Salva", Style = ButtonStyle("#FF0A84FF"), IsDefault = true };
+        var cancel = new Button { Content = Loc.Tr("Annulla", "Cancel"), Style = ButtonStyle("#FF3A3A40"), IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
+        var save = new Button { Content = Loc.Tr("Salva", "Save"),Style = ButtonStyle("#FF0A84FF"), IsDefault = true };
         save.Click += (_, _) => DialogResult = true;
 
         var buttons = new StackPanel

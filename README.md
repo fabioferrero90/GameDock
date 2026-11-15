@@ -41,9 +41,13 @@
 - **Si nasconde con le app a schermo intero** (giochi, video, browser in F11). Le finestre semplicemente ingrandite non la nascondono.
 - **Ricerca dei giochi installati** su Steam, Epic Games, GOG, Xbox (Game Pass / Microsoft Store) e Hydra Launcher, con avvio tramite il launcher originale.
 - **Icone di qualità da Steam**: le icone a bassa risoluzione vengono sostituite con l'icona ufficiale o la copertina del gioco.
+- **Anteprima del gioco**: tieni il mouse su un gioco per un secondo e dal bordo dello schermo compare una schermata con immagine di sfondo, copertina, sviluppatore, anno, generi, punteggio Metacritic e descrizione (dati dallo Store di Steam).
+- **Più monitor**: scegli su quale schermo mostrare la dock, oppure trascinala su un altro schermo.
+- **Scorrimento**: se le icone non entrano nel bordo dello schermo, la dock le fa scorrere con la rotella del mouse.
+- **Italiano e inglese**, selezionabili nella configurazione guidata e nel menu.
 - **Rinomina** e **cambia icona** di ogni elemento.
 - **Configurazione guidata** al primo avvio e **avvio automatico** con Windows.
-- Nessun account, nessuna telemetria. Usa internet solo per scaricare le icone da Steam.
+- Nessun account, nessuna telemetria. Usa internet solo per scaricare da Steam icone e informazioni sui giochi.
 
 ## Installazione
 
@@ -84,6 +88,8 @@ Puoi saltarla in qualsiasi momento: verranno usate le impostazioni predefinite. 
 | Creare gruppi | Clic destro su un'icona → **Aggiungi divisore a sinistra/destra** (o sopra/sotto) |
 | Rinominare | Clic destro → **Rinomina…** (campo vuoto = nome originale) |
 | Cambiare icona | Clic destro → **Icona** |
+| Vedere copertina e informazioni | Tieni il mouse fermo su un gioco per un secondo |
+| Scorrere le icone (se sono tante) | Rotella del mouse sulla dock; trascinando un elemento, vicino alle estremità scorre da sola |
 | Spostare la dock su un altro lato | Trascina lo sfondo della dock verso il lato desiderato, oppure clic destro → **Posizione sullo schermo** |
 | Richiamare la dock nascosta | Porta il mouse sul bordo dello schermo, vicino all'indicatore luminoso |
 | Avviare come amministratore | Clic destro → **Esegui come amministratore** (per eseguibili e collegamenti) |
@@ -131,6 +137,9 @@ Tutte dal clic destro sulla dock:
 | Impostazione | Predefinita | Descrizione |
 |---|---|---|
 | Posizione sullo schermo | In basso | Lato su cui si trova la dock |
+| Schermo | Principale | Monitor su cui si trova la dock (solo con più monitor) |
+| Lingua / Language | Lingua di Windows | Italiano o inglese |
+| Anteprima del gioco al passaggio | Attiva | Copertina e informazioni dopo un secondo sul gioco |
 | Dimensione icone | Medie | 40, 52, 64 o 80 px |
 | Ingrandimento al passaggio | Attivo | Le icone sotto il mouse si ingrandiscono |
 | Nascondi automaticamente | Attivo | La dock esce dallo schermo quando non la usi |
@@ -144,6 +153,7 @@ Tutte dal clic destro sulla dock:
 | `%LocalAppData%\Programs\GameDock` | Programma |
 | `Documenti\GameDock\config.json` | Elementi della dock e impostazioni (con copia di riserva `config.json.bak`) |
 | `Documenti\GameDock\Icons` | Icone e copertine scaricate da Steam |
+| `Documenti\GameDock\Cache` | Dati e immagini delle anteprime dei giochi (aggiornati ogni 14 giorni) |
 | `Documenti\GameDock\Links` | Collegamenti `.url` creati trascinando link dal browser |
 | `Documenti\GameDock\gamedock.log` | Registro di avvii, chiusure ed errori |
 
@@ -170,7 +180,7 @@ Clic destro sul gioco → **Icona → Icona ufficiale da Steam** oppure **Copert
 No: si posiziona all'interno dell'area di lavoro dello schermo principale, sopra la barra delle applicazioni.
 
 **Funziona con più monitor?**
-La dock vive sullo schermo principale. Un'app a schermo intero su un altro monitor non la nasconde.
+Sì: clic destro → **Schermo** per scegliere il monitor, oppure trascina la dock sull'altro schermo. Si nasconde solo per le app a schermo intero sul suo monitor; se il monitor viene scollegato torna sullo schermo principale.
 
 ## Compilare dal codice sorgente
 
@@ -197,6 +207,9 @@ dotnet run --project tools\IconGen -- Assets
 |---|---|
 | `MainWindow.xaml(.cs)` | La dock: layout, ingrandimento, nascondi automatico, trascinamento, menu |
 | `OnboardingWindow.cs` | Configurazione guidata del primo avvio |
+| `GamePreviewWindow.cs`, `GameInfo.cs` | Anteprima del gioco e dati dallo Store di Steam |
+| `Monitors.cs` | Elenco e scelta dei monitor |
+| `Loc.cs` | Lingua dell'interfaccia (italiano/inglese) |
 | `GameScanner.cs`, `GameScanDialog.cs` | Ricerca dei giochi per negozio e relativa finestra |
 | `LevelDbReader.cs` | Lettore LevelDB in sola lettura (libreria di Hydra) |
 | `OnlineIcons.cs`, `ExeIcons.cs`, `IconHelper.cs` | Estrazione delle icone, controllo della risoluzione, icone da Steam |
@@ -222,8 +235,10 @@ GameDock è distribuito con licenza [MIT](LICENSE). Steam, Epic Games, GOG, Xbox
 - Auto-hide with an edge indicator. Hides automatically while a fullscreen app is in front.
 - **Installed game scan** for Steam, Epic Games, GOG, Xbox (Game Pass) and Hydra Launcher. Games are launched through their own launcher.
 - High-resolution icons from Steam (official icon or cover art) for games with low-res icons.
+- **Game preview**: hold the mouse over a game for a second to see a panel rising from the screen edge with artwork, cover, developer, year, genres, Metacritic score and description (from the Steam Store).
+- Multi-monitor support, mouse-wheel scrolling when the dock is longer than the screen.
 - First-run setup wizard, start with Windows, no account, no telemetry.
 
 **Install:** download `GameDock-Setup-x.y.z.exe` from the [latest release](https://github.com/fabioferrero90/GameDock/releases/latest). It installs per user and doesn't need admin rights. If SmartScreen warns about an unsigned app, choose *More info → Run anyway*. A portable `.zip` is also available.
 
-The interface is currently in Italian. Released under the [MIT License](LICENSE).
+The interface is available in **English and Italian** (choose it in the setup wizard or from the dock menu → Lingua / Language). Released under the [MIT License](LICENSE).
