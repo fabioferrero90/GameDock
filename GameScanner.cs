@@ -439,6 +439,31 @@ public static class GameScanner
         return best;
     }
 
-    private static string Normalize(string s) =>
-        new string(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+    private static string Normalize(string s) => Names.Normalize(s);
+
+    // ------------------------------------------------------------------ confronto con la dock
+
+    /// <summary>
+    /// Gioco già presente: stesso comando di avvio, un elemento che punta nella sua cartella, oppure un
+    /// collegamento .lnk verso la cartella o verso un launcher con l'URI del gioco (es. collegamenti di Hydra).
+    /// </summary>
+    public static bool IsInDock(FoundGame game, IEnumerable<DockItem> items)
+    {
+        string dir = game.InstallDir.TrimEnd('\\') + "\\";
+        foreach (var i in items)
+        {
+            if (i.Kind != DockItemKind.App) continue;
+            if (!string.IsNullOrEmpty(i.Launch) && string.Equals(i.Launch, game.Launch, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrEmpty(i.Path) && i.Path.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) return true;
+            if (game.Exe != null && string.Equals(i.Path, game.Exe, StringComparison.OrdinalIgnoreCase)) return true;
+            if (ShellLink.Read(i.Path) is { } link &&
+                (link.Target.StartsWith(dir, StringComparison.OrdinalIgnoreCase) ||
+                 (!string.IsNullOrEmpty(game.Launch) && link.Arguments.Contains(game.Launch, StringComparison.OrdinalIgnoreCase))))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Chiave stabile di un gioco, usata per ricordare quelli rimossi a mano.</summary>
+    public static string Key(FoundGame game) => game.Launch ?? game.Exe ?? game.InstallDir;
 }

@@ -68,6 +68,8 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 [Run]
 ; Al primo avvio GameDock mostra la configurazione guidata (posizione, giochi, avvio con Windows)
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; Aggiornamento automatico da GameDock (installazione silenziosa con /RESTART=1): riapre la dock
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RestartAfterUpdate
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im {#AppExe}"; Flags: runhidden; RunOnceId: "StopGameDock"
@@ -75,6 +77,11 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/f /im {#AppExe}"; Flags: runhidden
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+function RestartAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RESTART|0}') = '1');
+end;
 
 { Chiude la dock in esecuzione prima di sostituirne l'eseguibile (le impostazioni sono già salvate a ogni modifica). }
 function PrepareToInstall(var NeedsRestart: Boolean): String;

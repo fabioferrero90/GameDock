@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -33,21 +33,14 @@ public sealed class GameInfo
 /// </summary>
 internal static class GameInfoService
 {
-    private static readonly HttpClient Http = CreateClient();
+    private static HttpClient Http => Net.Http;
     private static readonly string Folder = Path.Combine(ConfigStore.Folder, "Cache");
     private static readonly TimeSpan MaxAge = TimeSpan.FromDays(14);
 
     // In memoria per sessione: elemento → informazioni (null = nessun gioco trovato, non riprovare)
     private static readonly Dictionary<string, Task<GameInfo?>> Pending = new();
 
-    private static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("GameDock/1.1 (https://github.com/fabioferrero90/GameDock)");
-        return client;
-    }
-
-    public static Task<GameInfo?> GetAsync(DockItem item)
+public static Task<GameInfo?> GetAsync(DockItem item)
     {
         string key = $"{Loc.Language}|{item.Launch}|{item.Path}|{item.Name}";
         lock (Pending)

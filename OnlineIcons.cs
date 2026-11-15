@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -19,17 +19,9 @@ internal static class OnlineIcons
 {
     public const int MinGoodSize = 128;
 
-    private static readonly HttpClient Http = CreateClient();
+    private static HttpClient Http => Net.Http;
     private static readonly string Folder = Path.Combine(ConfigStore.Folder, "Icons");
-
-    private static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("GameDock/1.0");
-        return client;
-    }
-
-    // ------------------------------------------------------------------ appid di Steam
+// ------------------------------------------------------------------ appid di Steam
 
     /// <summary>
     /// Trova l'appid Steam dell'elemento: dal comando di avvio (Steam, Hydra), dagli argomenti di un
@@ -40,7 +32,7 @@ internal static class OnlineIcons
         if (FromText(item.Launch) is { } fromLaunch) return fromLaunch;
 
         if (item.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(item.Path) &&
-            FromText(ShortcutArguments(item.Path)) is { } fromLink)
+            FromText(ShellLink.Read(item.Path)?.Arguments) is { } fromLink)
             return fromLink;
 
         // Ricerca per nome: accetta solo corrispondenze quasi esatte per non prendere il gioco sbagliato
@@ -61,19 +53,7 @@ internal static class OnlineIcons
         return m.Success ? m.Groups[1].Value : null;
     }
 
-    private static string? ShortcutArguments(string lnk)
-    {
-        try
-        {
-            var shell = Type.GetTypeFromProgID("WScript.Shell");
-            if (shell == null) return null;
-            dynamic ws = Activator.CreateInstance(shell)!;
-            return (string)ws.CreateShortcut(lnk).Arguments;
-        }
-        catch { return null; }
-    }
-
-    private static async Task<string?> SearchStoreAsync(string name)
+private static async Task<string?> SearchStoreAsync(string name)
     {
         string wanted = Normalize(name);
         if (wanted.Length < 3) return null;
@@ -93,8 +73,7 @@ internal static class OnlineIcons
         return null;
     }
 
-    private static string Normalize(string s) =>
-        new string(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+    private static string Normalize(string s) => Names.Normalize(s);
 
     // ------------------------------------------------------------------ download
 
@@ -191,7 +170,8 @@ internal static class OnlineIcons
             if (ext == ".lnk")
             {
                 // L'icona del collegamento, se impostata, altrimenti quella del file di destinazione
-                var (target, iconLocation) = ReadShortcut(path);
+                var link = ShellLink.Read(path);
+                string? target = link?.Target, iconLocation = link?.IconLocation;
                 if (!string.IsNullOrEmpty(iconLocation))
                 {
                     string iconFile = Environment.ExpandEnvironmentVariables(iconLocation.Split(',')[0].Trim('"'));
@@ -204,17 +184,4 @@ internal static class OnlineIcons
         return IconHelper.GetIcon(path) is BitmapSource bmp ? bmp.PixelWidth : 0;
     }
 
-    private static (string? Target, string? IconLocation) ReadShortcut(string lnk)
-    {
-        try
-        {
-            var shell = Type.GetTypeFromProgID("WScript.Shell");
-            if (shell == null) return (null, null);
-            dynamic ws = Activator.CreateInstance(shell)!;
-            dynamic link = ws.CreateShortcut(lnk);
-            string target = link.TargetPath, icon = link.IconLocation;
-            return (target, icon == ",0" ? null : icon);
-        }
-        catch { return (null, null); }
-    }
 }

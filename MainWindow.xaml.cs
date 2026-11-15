@@ -128,6 +128,131 @@ public partial class MainWindow : Window
 
         if (!_config.OnboardingCompleted)
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowOnboarding);
+
+        // Lavori in background (aggiornamenti, nuovi giochi): primo controllo dopo 15 s, poi ogni minuto
+        _backgroundTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
+        _backgroundTimer.Tick += OnBackgroundTick;
+        _backgroundTimer.Start();
+    }
+
+    // ------------------------------------------------------------------ lavori in background
+
+    private static readonly TimeSpan UpdateCheckEvery = TimeSpan.FromHours(24);
+    private static readonly TimeSpan GameScanEvery = TimeSpan.FromMinutes(30);
+
+    private DispatcherTimer? _backgroundTimer;
+    private DateTime _lastGameScan = DateTime.MinValue;
+    private bool _checkingUpdates, _scanningGames;
+
+    private void OnBackgroundTick(object? sender, EventArgs e)
+    {
+        if (_backgroundTimer != null) _backgroundTimer.Interval = TimeSpan.FromMinutes(1);
+        // Niente finestre o scansioni mentre si gioca a schermo intero o si sta usando la dock
+        if (!_windowVisible || _openMenus > 0 || _internalDrag) return;
+
+        if (_config.CheckForUpdates &&
+            (_config.LastUpdateCheck is not { } last || DateTime.Now - last > UpdateCheckEvery))
+            _ = CheckUpdatesAsync(manual: false);
+
+        if (_config.AutoAddGames && DateTime.Now - _lastGameScan > GameScanEvery)
+            _ = AutoAddGamesAsync();
+    }
+
+    private async Task CheckUpdatesAsync(bool manual)
+    {
+        if (_checkingUpdates) return;
+        _checkingUpdates = true;
+        try
+        {
+            var update = await Updater.CheckAsync();
+            _config.LastUpdateCheck = DateTime.Now;
+            Save();
+            if (update == null)
+            {
+                if (manual) ShowInfo(Loc.Tr($"GameDock è aggiornato (versione {Updater.Current}).", $"GameDock is up to date (version {Updater.Current})."));
+                return;
+            }
+            if (!manual && _config.SkippedVersion == update.Version.ToString()) return;
+
+            var dialog = new UpdateDialog(update);
+            _openMenus++;
+            try { dialog.ShowDialog(); }
+            finally { _openMenus = Math.Max(0, _openMenus - 1); }
+            if (dialog.SkipVersion)
+            {
+                _config.SkippedVersion = update.Version.ToString();
+                Save();
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log($"Controllo aggiornamenti: {ex.Message}");
+            if (manual) ShowInfo(Loc.Tr($"Impossibile controllare gli aggiornamenti:\n{ex.Message}", $"Couldn't check for updates:\n{ex.Message}"));
+        }
+        finally
+        {
+            _checkingUpdates = false;
+        }
+    }
+
+    /// <summary>Giochi installati non ancora nella dock e non ignorati (rimossi a mano o già noti).</summary>
+    private async Task<List<FoundGame>> FindNewGamesAsync()
+    {
+        var games = await Task.Run(GameScanner.ScanAll);
+        var ignored = new HashSet<string>(_config.IgnoredGames, StringComparer.OrdinalIgnoreCase);
+        return games.Where(g => !ignored.Contains(GameScanner.Key(g)) && !GameScanner.IsInDock(g, _config.Items)).ToList();
+    }
+
+    /// <summary>Aggiunge da sola alla dock i giochi installati dopo l'attivazione dell'opzione.</summary>
+    private async Task AutoAddGamesAsync()
+    {
+        if (_scanningGames) return;
+        _scanningGames = true;
+        _lastGameScan = DateTime.Now;
+        try
+        {
+            var fresh = await FindNewGamesAsync();
+            if (fresh.Count == 0) return;
+            App.Log($"Nuovi giochi installati: {string.Join(", ", fresh.Select(g => g.Name))}");
+            AddGames(fresh, separateStores: false);
+        }
+        catch (Exception ex)
+        {
+            App.Log($"Aggiunta automatica dei giochi: {ex.Message}");
+        }
+        finally
+        {
+            _scanningGames = false;
+        }
+    }
+
+    /// <summary>
+    /// Attiva/disattiva l'aggiunta automatica. All'attivazione i giochi già installati ma non nella dock
+    /// vengono segnati come "già visti": entreranno solo quelli installati da quel momento.
+    /// </summary>
+    private async Task SetAutoAddGamesAsync(bool enabled)
+    {
+        _config.AutoAddGames = enabled;
+        if (enabled)
+        {
+            try
+            {
+                foreach (var game in await FindNewGamesAsync())
+                    _config.IgnoredGames.Add(GameScanner.Key(game));
+            }
+            catch (Exception ex) { App.Log($"Aggiunta automatica dei giochi: {ex.Message}"); }
+            _lastGameScan = DateTime.Now;
+        }
+        Save();
+    }
+
+    /// <summary>Toglie un elemento dalla dock ricordandolo, così l'aggiunta automatica non lo rimette.</summary>
+    private void ForgetItem(DockItem item)
+    {
+        _config.Items.Remove(item);
+        if (item.Kind != DockItemKind.App) return;
+        string key = string.IsNullOrEmpty(item.Launch) ? item.Path : item.Launch;
+        if (!_config.IgnoredGames.Contains(key, StringComparer.OrdinalIgnoreCase)) _config.IgnoredGames.Add(key);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -229,7 +354,9 @@ public partial class MainWindow : Window
         return r.Contains(p);
     }
 
-    private double BaseTotal => 2 * Pad + _cells.Sum(c => c.BaseLength);
+    // Lunghezza della dock "a riposo": calcolata una volta in RebuildCells (usata più volte a ogni tick)
+    private double _baseTotal;
+    private double BaseTotal => _baseTotal;
 
     // ------------------------------------------------------------------ scorrimento (icone oltre la lunghezza dello schermo)
 
@@ -390,6 +517,12 @@ public partial class MainWindow : Window
         ItemsHost.HorizontalAlignment = EdgeHA;
         ItemsHost.VerticalAlignment = EdgeVA;
 
+        // L'ombra segue la mensola
+        ShelfShadow.CornerRadius = Shelf.CornerRadius;
+        ShelfShadow.Width = Shelf.Width; ShelfShadow.Height = Shelf.Height;
+        ShelfShadow.HorizontalAlignment = Shelf.HorizontalAlignment;
+        ShelfShadow.VerticalAlignment = Shelf.VerticalAlignment;
+
         Indicator.HorizontalAlignment = EdgeHA;
         Indicator.VerticalAlignment = EdgeVA;
         Indicator.Margin = EdgeThickness(2);
@@ -422,6 +555,7 @@ public partial class MainWindow : Window
         DockRoot.MinWidth = empty && IsHorizontal ? 260 : 0;
         DockRoot.MinHeight = empty && !IsHorizontal ? 260 : 0;
 
+        _baseTotal = 2 * Pad + _cells.Sum(c => c.BaseLength);
         UpdateOverflowLayout();
         ComputeBaseCenters();
         UpdateCellSizes(null);
@@ -454,7 +588,21 @@ public partial class MainWindow : Window
         root.Children.Add(hit);
         var cell = new Cell { Item = item, Root = root, Hit = hit, Bounce = bounce, BaseLength = BaseSize + Spacing };
         root.Tag = cell;
+        AttachPointer(cell, hit, onClick: () => Launch(cell, false));
+        return cell;
+    }
 
+    private static readonly Brush DividerBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF)));
+
+    private static T Freeze<T>(T freezable) where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+
+    /// <summary>Clic (se c'è un'azione) e trascinamento per riordinare, comuni a icone e divisori.</summary>
+    private void AttachPointer(Cell cell, UIElement hit, Action? onClick)
+    {
         hit.MouseLeftButtonDown += (_, e) =>
         {
             _pressCell = cell;
@@ -475,10 +623,9 @@ public partial class MainWindow : Window
             bool click = _pressCell == cell;
             _pressCell = null;
             hit.ReleaseMouseCapture();
-            if (click) Launch(cell, false);
+            if (click) onClick?.Invoke();
             e.Handled = true;
         };
-        return cell;
     }
 
     private Cell CreateDividerCell(DockItem item)
@@ -486,7 +633,7 @@ public partial class MainWindow : Window
         bool horiz = IsHorizontal;
         var line = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF)),
+            Background = DividerBrush,
             Width = horiz ? 1.5 : BaseSize * 0.72,
             Height = horiz ? BaseSize * 0.72 : 1.5,
             CornerRadius = new CornerRadius(1),
@@ -507,28 +654,7 @@ public partial class MainWindow : Window
         root.Children.Add(hit);
         var cell = new Cell { Item = item, Root = root, BaseLength = DividerLength };
         root.Tag = cell;
-
-        hit.MouseLeftButtonDown += (_, e) =>
-        {
-            _pressCell = cell;
-            _pressPoint = e.GetPosition(this);
-            hit.CaptureMouse();
-            e.Handled = true;
-        };
-        hit.MouseMove += (_, e) =>
-        {
-            if (_pressCell != cell || e.LeftButton != MouseButtonState.Pressed) return;
-            if ((e.GetPosition(this) - _pressPoint).Length < 6) return;
-            hit.ReleaseMouseCapture();
-            _pressCell = null;
-            StartInternalDrag(cell);
-        };
-        hit.MouseLeftButtonUp += (_, e) =>
-        {
-            _pressCell = null;
-            hit.ReleaseMouseCapture();
-            e.Handled = true;
-        };
+        AttachPointer(cell, hit, onClick: null);
         return cell;
     }
 
@@ -605,10 +731,9 @@ public partial class MainWindow : Window
         UpdateFullscreenState();
         if (!_windowVisible)
         {
-            _timer.Interval = TimeSpan.FromMilliseconds(leftDown ? 30 : 120);
+            SetTimerInterval(leftDown ? 30 : 120);
             return;
         }
-        _timer.Interval = TimeSpan.FromMilliseconds(16);
 
         Point c = CursorInWindow();
 
@@ -647,6 +772,17 @@ public partial class MainWindow : Window
         UpdateMagnification(c, busy);
         UpdateLabel(c, busy);
         UpdatePreview(busy);
+
+        // 60 fps solo quando c'è qualcosa da animare; a riposo bastano 25 controlli al secondo
+        bool animating = busy || IsInsideDock(c, 40) || Math.Abs(_scrollTarget - _scroll) >= 0.3 ||
+                         _cells.Any(x => x.Scale != 1);
+        SetTimerInterval(animating ? 16 : 40);
+    }
+
+    private void SetTimerInterval(int ms)
+    {
+        // Cambiare l'intervallo riavvia il timer: lo si fa solo quando serve davvero
+        if ((int)_timer.Interval.TotalMilliseconds != ms) _timer.Interval = TimeSpan.FromMilliseconds(ms);
     }
 
     // ------------------------------------------------------------------ anteprima del gioco
@@ -872,14 +1008,15 @@ public partial class MainWindow : Window
             _config.Magnification = wizard.Magnification;
             _config.GamePreview = wizard.GamePreview;
             _config.Monitor = wizard.Monitor;
-            _config.Language = wizard.Language;
-            Loc.Language = wizard.Language;
+            _config.Language = wizard.ChosenLanguage;
+            Loc.Language = wizard.ChosenLanguage;
             _config.OnboardingCompleted = true;
             try { Autostart.Set(wizard.StartWithWindows); } catch { }
             App.Log("Configurazione guidata completata");
             Save();
             ApplyLayout();
             AddGames(wizard.Games, wizard.SeparateStores);
+            if (wizard.AutoAddGames != _config.AutoAddGames) _ = SetAutoAddGamesAsync(wizard.AutoAddGames);
             // Fa vedere subito dove si trova la dock appena configurata
             SetShown(true, true);
         }
@@ -1214,7 +1351,7 @@ public partial class MainWindow : Window
             // Trascinato fuori dalla dock = rimosso (come su macOS)
             if (!_droppedInside && !IsInsideDock(CursorInWindow(), 40))
             {
-                _config.Items.Remove(cell.Item);
+                ForgetItem(cell.Item);
                 Save();
                 var icon = cell.Item.Kind == DockItemKind.App ? IconHelper.GetIcon(cell.Item.IconSource) : null;
                 PoofEffect.Show(CursorScreen(), icon, BaseSize);
@@ -1403,6 +1540,8 @@ public partial class MainWindow : Window
         menu.Items.Add(Item(Loc.Tr("Cerca giochi installati…", "Find installed games…"), ScanGames));
         menu.Items.Add(Item(Loc.Tr("Configurazione guidata…", "Setup wizard…"), ShowOnboarding));
         menu.Items.Add(Item(Loc.Tr("Migliora icone a bassa risoluzione", "Improve low-resolution icons"),() => _ = ImproveIconsAsync(_config.Items.ToList(), report: true)));
+        menu.Items.Add(Item(Loc.Tr("Aggiungi automaticamente i nuovi giochi", "Automatically add new games"),
+            () => _ = SetAutoAddGamesAsync(!_config.AutoAddGames), _config.AutoAddGames));
         menu.Items.Add(new Separator());
 
         var position = new MenuItem { Header = Loc.Tr("Posizione sullo schermo", "Screen position") };
@@ -1470,7 +1609,12 @@ public partial class MainWindow : Window
         }
         menu.Items.Add(language);
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item(Loc.Tr("Esci da GameDock", "Quit GameDock"),() =>
+        menu.Items.Add(Item(Loc.Tr("Cerca aggiornamenti…", "Check for updates…"), () => _ = CheckUpdatesAsync(manual: true)));
+        menu.Items.Add(Item(Loc.Tr("Controlla aggiornamenti automaticamente", "Check for updates automatically"), () =>
+        {
+            _config.CheckForUpdates = !_config.CheckForUpdates; Save();
+        }, _config.CheckForUpdates));
+        menu.Items.Add(Item(Loc.Tr($"Esci da GameDock {Updater.Current}", $"Quit GameDock {Updater.Current}"),() =>
         {
             App.Log("Uscita dal menu");
             _exiting = true;
@@ -1528,7 +1672,7 @@ public partial class MainWindow : Window
         collapse.Completed += (_, _) =>
         {
             _removing.Remove(cell);
-            _config.Items.Remove(cell.Item);
+            ForgetItem(cell.Item);
             Save();
             RebuildCells();
         };

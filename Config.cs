@@ -69,6 +69,15 @@ public class DockConfig
     public string? Language { get; set; }             // "it" o "en"; null = lingua di Windows
     public bool GamePreview { get; set; } = true;     // anteprima del gioco al passaggio prolungato del mouse
     public string? Monitor { get; set; }              // nome del dispositivo (es. \\.\DISPLAY2); null = schermo principale
+
+    // Aggiornamenti dell'app
+    public bool CheckForUpdates { get; set; } = true;
+    public string? SkippedVersion { get; set; }
+    public DateTime? LastUpdateCheck { get; set; }
+
+    // Aggiunta automatica dei giochi appena installati (attivabile)
+    public bool AutoAddGames { get; set; }
+    public List<string> IgnoredGames { get; set; } = new(); // giochi rimossi a mano: non vengono riaggiunti
     public List<DockItem> Items { get; set; } = new();
 }
 

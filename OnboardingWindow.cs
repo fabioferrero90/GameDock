@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,7 +19,7 @@ internal sealed class OnboardingWindow : Window
     private readonly ContentControl _page = new();
     private readonly StackPanel _dots = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _back, _next;
-    private readonly Style _checkStyle = GameScanDialog.CheckStyle();
+    private readonly Style _checkStyle = UiKit.CheckStyle();
     private int _index;
     private TextBlock? _skip;
 
@@ -33,8 +33,9 @@ internal sealed class OnboardingWindow : Window
     public List<FoundGame> Games { get; private set; } = new();
     public bool SeparateStores { get; private set; } = true;
     public bool GamePreview { get; private set; } = true;
-    public string Language { get; private set; } = Loc.Language;
+    public string ChosenLanguage { get; private set; } = Loc.Language;
     public string? Monitor { get; private set; }
+    public bool AutoAddGames { get; private set; }
 
     public OnboardingWindow(DockConfig config)
     {
@@ -46,24 +47,16 @@ internal sealed class OnboardingWindow : Window
         Magnification = config.Magnification;
         GamePreview = config.GamePreview;
         Monitor = config.Monitor;
+        AutoAddGames = config.AutoAddGames;
         try { StartWithWindows = Autostart.IsEnabled || !config.OnboardingCompleted; } catch { }
 
-        WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
-        Background = Brushes.Transparent;
-        ResizeMode = ResizeMode.NoResize;
-        SizeToContent = SizeToContent.WidthAndHeight;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Topmost = true;
-        Title = "GameDock";
-        Icon = App.AppIcon;
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        UiKit.SetupDialog(this, "GameDock", showInTaskbar: true);
 
         _page.Width = 560;
         _page.Height = 470;
 
-        _back = new Button { Content = "Indietro", Style = RenameDialog.ButtonStyle("#FF3A3A40"), Margin = new Thickness(0, 0, 8, 0) };
-        _next = new Button { Content = "Avanti", Style = RenameDialog.ButtonStyle("#FF0A84FF"), IsDefault = true };
+        _back = new Button { Content = "Indietro", Style = UiKit.ButtonStyle("#FF3A3A40"), Margin = new Thickness(0, 0, 8, 0) };
+        _next = new Button { Content = "Avanti", Style = UiKit.ButtonStyle("#FF0A84FF"), IsDefault = true };
         _back.Click += (_, _) => Go(_index - 1);
         _next.Click += (_, _) =>
         {
@@ -74,7 +67,7 @@ internal sealed class OnboardingWindow : Window
         var skip = _skip = new TextBlock
         {
             Text = Loc.Tr("Salta", "Skip"),
-            Foreground = Brush("#80FFFFFF"),
+            Foreground = UiKit.Brush("#80FFFFFF"),
             FontSize = 12.5,
             Cursor = Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center,
@@ -96,28 +89,14 @@ internal sealed class OnboardingWindow : Window
         panel.Children.Add(_page);
         panel.Children.Add(footer);
 
-        var root = new Border
-        {
-            Child = panel,
-            Padding = new Thickness(28, 26, 28, 22),
-            Margin = new Thickness(20),
-            CornerRadius = new CornerRadius(16),
-            Background = Brush("#F71C1C21"),
-            BorderBrush = Brush("#40FFFFFF"),
-            BorderThickness = new Thickness(1),
-            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 3, Opacity = 0.55, Color = Colors.Black }
-        };
-        root.MouseLeftButtonDown += (_, e) =>
-        {
-            if (e.OriginalSource is Border b && b == root) DragMove();
-        };
-        Content = root;
+        var frame = UiKit.Frame(this, panel, radius: 16);
+        frame.Padding = new Thickness(28, 26, 28, 22);
+        Content = frame;
 
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { DialogResult = true; e.Handled = true; }
         };
-        Loaded += (_, _) => Activate();
 
         Go(0);
     }
@@ -156,7 +135,7 @@ internal sealed class OnboardingWindow : Window
                 Height = 7,
                 CornerRadius = new CornerRadius(3.5),
                 Margin = new Thickness(0, 0, 6, 0),
-                Background = i == _index ? Brush("#FF0A84FF") : Brush("#40FFFFFF")
+                Background = i == _index ? UiKit.Brush("#FF0A84FF") : UiKit.Brush("#40FFFFFF")
             });
         }
     }
@@ -181,29 +160,18 @@ internal sealed class OnboardingWindow : Window
         foreach (var (code, label) in new[] { (Loc.Italian, "Italiano"), (Loc.English, "English") })
         {
             string lang = code;
-            bool selected = Loc.Language == code;
-            var pill = new Border
-            {
-                Padding = new Thickness(16, 6, 16, 7),
-                Margin = new Thickness(4, 0, 4, 0),
-                CornerRadius = new CornerRadius(8),
-                Cursor = Cursors.Hand,
-                Background = selected ? Brush("#FF0A84FF") : Brush("#FF2C2C32"),
-                Child = new TextBlock { Text = label, Foreground = Brushes.White, FontSize = 13 }
-            };
-            pill.MouseLeftButtonUp += (_, _) =>
+            languages.Children.Add(UiKit.PillButton(label, Loc.Language == code, () =>
             {
                 Loc.Language = lang;
-                Language = lang;
+                ChosenLanguage = lang;
                 Go(_index);
-            };
-            languages.Children.Add(pill);
+            }));
         }
         panel.Children.Add(languages);
         panel.Children.Add(new TextBlock
         {
             Text = Loc.Tr($"Versione {App.VersionText}", $"Version {App.VersionText}"),
-            Foreground = Brush("#59FFFFFF"),
+            Foreground = UiKit.Brush("#59FFFFFF"),
             FontSize = 11.5,
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 22, 0, 0)
@@ -239,18 +207,8 @@ internal sealed class OnboardingWindow : Window
             for (int i = 0; i < monitors.Count; i++)
             {
                 var m = monitors[i];
-                bool selected = m.Handle == current.Handle;
-                var pill = new Border
-                {
-                    Padding = new Thickness(14, 6, 14, 7),
-                    Margin = new Thickness(0, 0, 8, 8),
-                    CornerRadius = new CornerRadius(8),
-                    Cursor = Cursors.Hand,
-                    Background = selected ? Brush("#FF0A84FF") : Brush("#FF2C2C32"),
-                    Child = new TextBlock { Text = Monitors.Label(m, i), Foreground = Brushes.White, FontSize = 13 }
-                };
-                pill.MouseLeftButtonUp += (_, _) => { Monitor = m.IsPrimary ? null : m.DeviceName; Go(_index); };
-                screens.Children.Add(pill);
+                screens.Children.Add(UiKit.PillButton(Monitors.Label(m, i), m.Handle == current.Handle,
+                    () => { Monitor = m.IsPrimary ? null : m.DeviceName; Go(_index); }));
             }
             panel.Children.Add(screens);
         }
@@ -260,18 +218,7 @@ internal sealed class OnboardingWindow : Window
         foreach (var (size, label) in new[] { (40.0, Loc.Tr("Piccole", "Small")), (52.0, Loc.Tr("Medie", "Medium")), (64.0, Loc.Tr("Grandi", "Large")), (80.0, Loc.Tr("Molto grandi", "Extra large")) })
         {
             double s = size;
-            bool selected = Math.Abs(IconSize - size) < 0.5;
-            var pill = new Border
-            {
-                Padding = new Thickness(14, 6, 14, 7),
-                Margin = new Thickness(0, 0, 8, 0),
-                CornerRadius = new CornerRadius(8),
-                Cursor = Cursors.Hand,
-                Background = selected ? Brush("#FF0A84FF") : Brush("#FF2C2C32"),
-                Child = new TextBlock { Text = label, Foreground = Brushes.White, FontSize = 13 }
-            };
-            pill.MouseLeftButtonUp += (_, _) => { IconSize = s; Go(_index); };
-            sizes.Children.Add(pill);
+            sizes.Children.Add(UiKit.PillButton(label, Math.Abs(IconSize - size) < 0.5, () => { IconSize = s; Go(_index); }));
         }
         panel.Children.Add(sizes);
         return panel;
@@ -308,7 +255,7 @@ internal sealed class OnboardingWindow : Window
         var scan = new Button
         {
             Content = Games.Count == 0 ? Loc.Tr("Cerca giochi installati…", "Find installed games…") : Loc.Tr("Cambia selezione…", "Change selection…"),
-            Style = RenameDialog.ButtonStyle("#FF0A84FF"),
+            Style = UiKit.ButtonStyle("#FF0A84FF"),
             HorizontalAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(20, 9, 20, 10)
         };
@@ -329,6 +276,12 @@ internal sealed class OnboardingWindow : Window
                 : Loc.Tr($"✓  {Games.Count} giochi pronti per essere aggiunti alla dock.", $"✓  {Games.Count} games ready to be added to the dock."),
             margin: new Thickness(0, 14, 0, 0),
             color: Games.Count == 0 ? "#99FFFFFF" : "#FF5EE08A"));
+
+        var autoAdd = Toggle(Loc.Tr("Aggiungi automaticamente i nuovi giochi", "Automatically add new games"),
+            Loc.Tr("Quando installi un gioco, compare da solo nella dock.", "When you install a game, it appears in the dock by itself."),
+            AutoAddGames, v => AutoAddGames = v);
+        autoAdd.Margin = new Thickness(0, 22, 0, 0);
+        panel.Children.Add(autoAdd);
         return panel;
     }
 
@@ -377,8 +330,8 @@ internal sealed class OnboardingWindow : Window
             var row = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var t = new TextBlock { Text = title, Foreground = Brush("#FF8FB8FF"), FontSize = 13.5, FontWeight = FontWeights.SemiBold };
-            var d = new TextBlock { Text = text, Foreground = Brush("#D9FFFFFF"), FontSize = 13.5, TextWrapping = TextWrapping.Wrap };
+            var t = new TextBlock { Text = title, Foreground = UiKit.Brush("#FF8FB8FF"), FontSize = 13.5, FontWeight = FontWeights.SemiBold };
+            var d = new TextBlock { Text = text, Foreground = UiKit.Brush("#D9FFFFFF"), FontSize = 13.5, TextWrapping = TextWrapping.Wrap };
             Grid.SetColumn(d, 1);
             row.Children.Add(t);
             row.Children.Add(d);
@@ -439,8 +392,8 @@ internal sealed class OnboardingWindow : Window
             Margin = new Thickness(0, 0, 10, 0),
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(2),
-            BorderBrush = selected ? Brush("#FF0A84FF") : Brush("#1FFFFFFF"),
-            Background = selected ? Brush("#260A84FF") : Brush("#FF242428"),
+            BorderBrush = selected ? UiKit.Brush("#FF0A84FF") : UiKit.Brush("#1FFFFFFF"),
+            Background = selected ? UiKit.Brush("#260A84FF") : UiKit.Brush("#FF242428"),
             Cursor = Cursors.Hand
         };
         card.MouseLeftButtonUp += (_, _) => onClick();
@@ -490,7 +443,7 @@ internal sealed class OnboardingWindow : Window
 
         var texts = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
         texts.Children.Add(new TextBlock { Text = title, Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold });
-        texts.Children.Add(new TextBlock { Text = description, Foreground = Brush("#99FFFFFF"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        texts.Children.Add(new TextBlock { Text = description, Foreground = UiKit.Brush("#99FFFFFF"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -505,23 +458,16 @@ internal sealed class OnboardingWindow : Window
             Padding = new Thickness(14, 11, 14, 12),
             Margin = new Thickness(0, 0, 0, 8),
             CornerRadius = new CornerRadius(10),
-            Background = Brush("#FF242428"),
+            Background = UiKit.Brush("#FF242428"),
             Cursor = Cursors.Hand
         };
         row.MouseLeftButtonUp += (_, e) =>
         {
-            if (e.OriginalSource is DependencyObject d && IsInside(d, check)) return;
+            if (e.OriginalSource is DependencyObject d && UiKit.IsInside(d, check)) return;
             check.IsChecked = check.IsChecked != true;
         };
         return row;
     }
 
-    private static bool IsInside(DependencyObject d, DependencyObject ancestor)
-    {
-        for (var x = d; x != null; x = x is Visual ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
-            if (x == ancestor) return true;
-        return false;
-    }
-
-    private static SolidColorBrush Brush(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+private static SolidColorBrush Brush(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
 }

@@ -155,8 +155,7 @@ internal sealed class GamePreviewWindow : Window
             FontSize = 32,
             FontWeight = FontWeights.Bold,
             Foreground = Brushes.White,
-            TextWrapping = TextWrapping.Wrap,
-            Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 0, Opacity = 0.8, Color = Colors.Black }
+            TextWrapping = TextWrapping.Wrap
         });
 
         string year = ExtractYear(info.ReleaseDate);
@@ -252,9 +251,21 @@ internal sealed class GamePreviewWindow : Window
 
     private static SolidColorBrush Brush(byte a, byte r, byte g, byte b) => new(Color.FromArgb(a, r, g, b));
 
+    // Immagini già decodificate (le ultime aperte): ripassando su un gioco non si ridecodifica tutto
+    private const int CacheSize = 12;
+    private static readonly System.Collections.Generic.LinkedList<(string Key, ImageSource Image)> Cache = new();
+
     private static ImageSource? Load(string? path, int decodeWidth)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        string key = $"{path}|{decodeWidth}";
+        for (var node = Cache.First; node != null; node = node.Next)
+        {
+            if (node.Value.Key != key) continue;
+            Cache.Remove(node);
+            Cache.AddFirst(node);
+            return node.Value.Image;
+        }
         try
         {
             var bmp = new BitmapImage();
@@ -264,6 +275,8 @@ internal sealed class GamePreviewWindow : Window
             bmp.UriSource = new Uri(path);
             bmp.EndInit();
             bmp.Freeze();
+            Cache.AddFirst((key, bmp));
+            if (Cache.Count > CacheSize) Cache.RemoveLast();
             return bmp;
         }
         catch { return null; }

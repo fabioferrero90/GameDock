@@ -46,6 +46,8 @@
 - **Scorrimento**: se le icone non entrano nel bordo dello schermo, la dock le fa scorrere con la rotella del mouse.
 - **Italiano e inglese**, selezionabili nella configurazione guidata e nel menu.
 - **Rinomina** e **cambia icona** di ogni elemento.
+- **Aggiornamenti automatici** dell'app: controllo giornaliero, download verificato con SHA-256 e installazione con un clic.
+- **Nuovi giochi aggiunti da soli** (opzionale): appena installi un gioco compare nella dock.
 - **Configurazione guidata** al primo avvio e **avvio automatico** con Windows.
 - Nessun account, nessuna telemetria. Usa internet solo per scaricare icone e informazioni sui giochi dai cataloghi pubblici dei negozi.
 
@@ -140,11 +142,26 @@ Tutte dal clic destro sulla dock:
 | Schermo | Principale | Monitor su cui si trova la dock (solo con più monitor) |
 | Lingua / Language | Lingua di Windows | Italiano o inglese |
 | Anteprima del gioco al passaggio | Attiva | Copertina e informazioni dopo un secondo sul gioco |
+| Aggiungi automaticamente i nuovi giochi | Disattivo | Controlla ogni 30 minuti se hai installato nuovi giochi e li aggiunge |
+| Controlla aggiornamenti automaticamente | Attivo | Cerca una nuova versione di GameDock una volta al giorno |
 | Dimensione icone | Medie | 40, 52, 64 o 80 px |
 | Ingrandimento al passaggio | Attivo | Le icone sotto il mouse si ingrandiscono |
 | Nascondi automaticamente | Attivo | La dock esce dallo schermo quando non la usi |
 | Nascondi con app a schermo intero | Attivo | Sparisce durante giochi e video a schermo intero |
 | Avvia con Windows | Attivo | Parte all'accesso a Windows |
+
+## Aggiornamenti
+
+GameDock controlla una volta al giorno le [release su GitHub](https://github.com/fabioferrero90/GameDock/releases). Se c'è una nuova versione mostra le novità e propone:
+
+- **Aggiorna ora**: scarica l'installer, verifica che l'impronta SHA-256 corrisponda a quella pubblicata in `SHA256SUMS.txt`, lo installa in silenzio e riapre la dock. Le impostazioni restano invariate.
+- **Più tardi** oppure **Salta questa versione**.
+
+Puoi controllare a mano con clic destro → **Cerca aggiornamenti…** o disattivare il controllo automatico. Con la versione portatile si apre invece la pagina di download.
+
+## Nuovi giochi aggiunti da soli
+
+Con l'opzione **Aggiungi automaticamente i nuovi giochi** (menu o configurazione guidata), GameDock controlla ogni 30 minuti i giochi installati e aggiunge in fondo alla dock quelli nuovi. All'attivazione, i giochi già installati ma non presenti nella dock vengono considerati `già visti`: entrano solo quelli installati da quel momento. Un gioco che rimuovi dalla dock non viene più riaggiunto.
 
 ## Dove vengono salvati i dati
 
@@ -209,6 +226,8 @@ dotnet run --project tools\IconGen -- Assets
 | `OnboardingWindow.cs` | Configurazione guidata del primo avvio |
 | `GamePreviewWindow.cs`, `GameInfo.cs` | Anteprima del gioco e dati da Steam, Microsoft Store, Epic Games Store e Wikipedia |
 | `Monitors.cs` | Elenco e scelta dei monitor |
+| `Updater.cs`, `UpdateDialog.cs` | Controllo, download verificato e installazione degli aggiornamenti |
+| `UiKit.cs`, `Shared.cs` | Componenti grafici condivisi, client HTTP, lettura dei collegamenti |
 | `Loc.cs` | Lingua dell'interfaccia (italiano/inglese) |
 | `GameScanner.cs`, `GameScanDialog.cs` | Ricerca dei giochi per negozio e relativa finestra |
 | `LevelDbReader.cs` | Lettore LevelDB in sola lettura (libreria di Hydra) |
@@ -237,6 +256,7 @@ GameDock è distribuito con licenza [MIT](LICENSE). Steam, Epic Games, GOG, Xbox
 - High-resolution icons from Steam (official icon or cover art) for games with low-res icons.
 - **Game preview**: hold the mouse over a game for a second to see a panel rising from the screen edge with artwork, cover, developer, year, genres, Metacritic score and description (from Steam, the Microsoft Store, the Epic Games Store or Wikipedia).
 - Multi-monitor support, mouse-wheel scrolling when the dock is longer than the screen.
+- **Automatic app updates** (verified with SHA-256) and optional **auto-add of newly installed games**.
 - First-run setup wizard, start with Windows, no account, no telemetry.
 
 **Install:** download `GameDock-Setup-x.y.z.exe` from the [latest release](https://github.com/fabioferrero90/GameDock/releases/latest). It installs per user and doesn't need admin rights. If SmartScreen warns about an unsigned app, choose *More info → Run anyway*. A portable `.zip` is also available.
