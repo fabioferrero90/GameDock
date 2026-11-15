@@ -205,6 +205,10 @@ dotnet run --project tools\IconGen -- Assets
 | `installer\GameDock.iss` | Script dell'installer (Inno Setup) |
 | `tools\IconGen` | Generatore dell'icona dell'app |
 
+## Licenza
+
+GameDock è distribuito con licenza [MIT](LICENSE). Steam, Epic Games, GOG, Xbox e Hydra sono marchi dei rispettivi proprietari; GameDock non è affiliato a nessuno di loro.
+
 ---
 
 <a id="english"></a>
@@ -222,4 +226,4 @@ dotnet run --project tools\IconGen -- Assets
 
 **Install:** download `GameDock-Setup-x.y.z.exe` from the [latest release](https://github.com/fabioferrero90/GameDock/releases/latest). It installs per user and doesn't need admin rights. If SmartScreen warns about an unsigned app, choose *More info → Run anyway*. A portable `.zip` is also available.
 
-The interface is currently in Italian.
+The interface is currently in Italian. Released under the [MIT License](LICENSE).

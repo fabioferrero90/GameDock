@@ -16,6 +16,7 @@
     <Authors>Fabio Ferrero</Authors>
     <Copyright>© 2026 Fabio Ferrero</Copyright>
     <ApplicationIcon>Assets\GameDock.ico</ApplicationIcon>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
 
   <ItemGroup>

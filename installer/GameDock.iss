@@ -18,6 +18,7 @@ AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
 VersionInfoVersion={#AppVersion}
+LicenseFile=..\LICENSE
 ; Installazione per l'utente corrente, senza permessi di amministratore
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\{#AppName}
