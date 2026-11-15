@@ -1,6 +1,7 @@
 <Window x:Class="GameDock.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:GameDock"
         Title="GameDock"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -36,7 +37,7 @@
                        Foreground="#D9FFFFFF" FontSize="13" IsHitTestVisible="False"
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-            <StackPanel x:Name="ItemsHost" />
+            <local:NoClipStackPanel x:Name="ItemsHost" />
         </Grid>
 
         <!-- Etichetta col nome dell'elemento sotto al cursore (posizionata da UpdateLabel) -->
