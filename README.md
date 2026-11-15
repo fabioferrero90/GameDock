@@ -41,13 +41,13 @@
 - **Si nasconde con le app a schermo intero** (giochi, video, browser in F11). Le finestre semplicemente ingrandite non la nascondono.
 - **Ricerca dei giochi installati** su Steam, Epic Games, GOG, Xbox (Game Pass / Microsoft Store) e Hydra Launcher, con avvio tramite il launcher originale.
 - **Icone di qualità da Steam**: le icone a bassa risoluzione vengono sostituite con l'icona ufficiale o la copertina del gioco.
-- **Anteprima del gioco**: tieni il mouse su un gioco per un secondo e dal bordo dello schermo compare una schermata con immagine di sfondo, copertina, sviluppatore, anno, generi, punteggio Metacritic e descrizione (dati dallo Store di Steam).
+- **Anteprima del gioco**: tieni il mouse su un gioco per un secondo e dal bordo dello schermo compare una schermata con immagine di sfondo, copertina, sviluppatore, anno, generi, punteggio Metacritic e descrizione. I dati vengono dal catalogo del negozio del gioco: Steam, Microsoft Store (giochi Xbox), Epic Games Store e, come ultima risorsa, Wikipedia.
 - **Più monitor**: scegli su quale schermo mostrare la dock, oppure trascinala su un altro schermo.
 - **Scorrimento**: se le icone non entrano nel bordo dello schermo, la dock le fa scorrere con la rotella del mouse.
 - **Italiano e inglese**, selezionabili nella configurazione guidata e nel menu.
 - **Rinomina** e **cambia icona** di ogni elemento.
 - **Configurazione guidata** al primo avvio e **avvio automatico** con Windows.
-- Nessun account, nessuna telemetria. Usa internet solo per scaricare da Steam icone e informazioni sui giochi.
+- Nessun account, nessuna telemetria. Usa internet solo per scaricare icone e informazioni sui giochi dai cataloghi pubblici dei negozi.
 
 ## Installazione
 
@@ -207,7 +207,7 @@ dotnet run --project tools\IconGen -- Assets
 |---|---|
 | `MainWindow.xaml(.cs)` | La dock: layout, ingrandimento, nascondi automatico, trascinamento, menu |
 | `OnboardingWindow.cs` | Configurazione guidata del primo avvio |
-| `GamePreviewWindow.cs`, `GameInfo.cs` | Anteprima del gioco e dati dallo Store di Steam |
+| `GamePreviewWindow.cs`, `GameInfo.cs` | Anteprima del gioco e dati da Steam, Microsoft Store, Epic Games Store e Wikipedia |
 | `Monitors.cs` | Elenco e scelta dei monitor |
 | `Loc.cs` | Lingua dell'interfaccia (italiano/inglese) |
 | `GameScanner.cs`, `GameScanDialog.cs` | Ricerca dei giochi per negozio e relativa finestra |
@@ -235,7 +235,7 @@ GameDock è distribuito con licenza [MIT](LICENSE). Steam, Epic Games, GOG, Xbox
 - Auto-hide with an edge indicator. Hides automatically while a fullscreen app is in front.
 - **Installed game scan** for Steam, Epic Games, GOG, Xbox (Game Pass) and Hydra Launcher. Games are launched through their own launcher.
 - High-resolution icons from Steam (official icon or cover art) for games with low-res icons.
-- **Game preview**: hold the mouse over a game for a second to see a panel rising from the screen edge with artwork, cover, developer, year, genres, Metacritic score and description (from the Steam Store).
+- **Game preview**: hold the mouse over a game for a second to see a panel rising from the screen edge with artwork, cover, developer, year, genres, Metacritic score and description (from Steam, the Microsoft Store, the Epic Games Store or Wikipedia).
 - Multi-monitor support, mouse-wheel scrolling when the dock is longer than the screen.
 - First-run setup wizard, start with Windows, no account, no telemetry.
 
