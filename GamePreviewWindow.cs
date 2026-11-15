@@ -93,14 +93,16 @@ internal sealed class GamePreviewWindow : Window
 
         // Sfondo: immagine larga del gioco che sfuma dal bordo verso l'interno dello schermo
         _hero.Source = Load(info.HeroPath, 1920);
+        // Coordinate assolute della finestra: con "UniformToFill" l'immagine è più grande della finestra
+        // e una sfumatura relativa all'immagine finirebbe fuori dalla parte visibile
         var (start, end) = edge switch
         {
-            DockEdge.Bottom => (new Point(0.5, 1), new Point(0.5, 0)),
-            DockEdge.Top => (new Point(0.5, 0), new Point(0.5, 1)),
-            DockEdge.Left => (new Point(0, 0.5), new Point(1, 0.5)),
-            _ => (new Point(1, 0.5), new Point(0, 0.5))
+            DockEdge.Bottom => (new Point(0, Height), new Point(0, 0)),
+            DockEdge.Top => (new Point(0, 0), new Point(0, Height)),
+            DockEdge.Left => (new Point(0, 0), new Point(Width, 0)),
+            _ => (new Point(Width, 0), new Point(0, 0))
         };
-        var fade = new LinearGradientBrush { StartPoint = start, EndPoint = end };
+        var fade = new LinearGradientBrush { StartPoint = start, EndPoint = end, MappingMode = BrushMappingMode.Absolute };
         fade.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0));
         fade.GradientStops.Add(new GradientStop(Color.FromArgb(0xE0, 0, 0, 0), 0.35));
         fade.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 1));
@@ -108,7 +110,7 @@ internal sealed class GamePreviewWindow : Window
         _hero.Opacity = 0.9;
 
         // Velo scuro per la leggibilità del testo, con la stessa sfumatura
-        var shade = new LinearGradientBrush { StartPoint = start, EndPoint = end };
+        var shade = new LinearGradientBrush { StartPoint = start, EndPoint = end, MappingMode = BrushMappingMode.Absolute };
         shade.GradientStops.Add(new GradientStop(Color.FromArgb(0xE6, 0x0C, 0x0C, 0x12), 0));
         shade.GradientStops.Add(new GradientStop(Color.FromArgb(0xA0, 0x0C, 0x0C, 0x12), 0.45));
         shade.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x0C, 0x0C, 0x12), 1));

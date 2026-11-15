@@ -244,6 +244,13 @@ public partial class MainWindow : Window
     private double MinScroll => Math.Min(0, EndMargin + Pad - WindowLength / 4);
     private double MaxScroll => Math.Max(0, EndMargin + Pad + (BaseTotal - 2 * Pad) - WindowLength * 3 / 4);
 
+    /// <summary>Scorrimento con la lista centrata nella dock (stessa parte nascosta alle due estremità).</summary>
+    private double CenterScroll => Math.Clamp((BaseTotal - MaxDockLength) / 2, MinScroll, MaxScroll);
+
+    private const int RecenterDelayMs = 400;
+    private bool _wasOverflow;
+    private DateTime _leftDockSince = DateTime.MaxValue;
+
     /// <summary>Posizione (coordinate finestra, lungo la dock) dell'inizio della prima icona, senza lo spostamento da ingrandimento.</summary>
     private double ContentStart(double total) =>
         Overflow ? (WindowLength - MaxDockLength) / 2 + Pad - _scroll : (WindowLength - total) / 2 + Pad;
@@ -257,6 +264,9 @@ public partial class MainWindow : Window
         bool horiz = IsHorizontal;
         if (Overflow)
         {
+            // Appena la lista diventa più lunga della dock parte centrata
+            if (!_wasOverflow) _scroll = _scrollTarget = CenterScroll;
+            _wasOverflow = true;
             _scroll = Math.Clamp(_scroll, MinScroll, MaxScroll);
             _scrollTarget = Math.Clamp(_scrollTarget, MinScroll, MaxScroll);
             double len = MaxDockLength, room = 800 + ItemThickness;
@@ -275,6 +285,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            _wasOverflow = false;
             _scroll = _scrollTarget = 0;
             DockRoot.Width = DockRoot.Height = double.NaN;
             ItemsHost.HorizontalAlignment = EdgeHA;
@@ -291,9 +302,19 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    /// <summary>Avvicina lo scorrimento al valore richiesto (movimento fluido, chiamato a ogni tick).</summary>
-    private void UpdateScroll(Point c)
+    /// <summary>
+    /// Avvicina lo scorrimento al valore richiesto (movimento fluido, chiamato a ogni tick). Quando il mouse
+    /// esce dalla dock la lista torna centrata.
+    /// </summary>
+    private void UpdateScroll(Point c, bool busy)
     {
+        if (Overflow)
+        {
+            if (busy || IsInsideDock(c, 12)) _leftDockSince = DateTime.MaxValue;
+            else if (_leftDockSince == DateTime.MaxValue) _leftDockSince = DateTime.Now;
+            else if ((DateTime.Now - _leftDockSince).TotalMilliseconds > RecenterDelayMs) _scrollTarget = CenterScroll;
+        }
+
         if (Math.Abs(_scrollTarget - _scroll) < 0.3) return;
         _scroll += (_scrollTarget - _scroll) * 0.35;
         if (Math.Abs(_scrollTarget - _scroll) < 0.3) _scroll = _scrollTarget;
@@ -622,7 +643,7 @@ public partial class MainWindow : Window
             }
         }
 
-        UpdateScroll(c);
+        UpdateScroll(c, busy);
         UpdateMagnification(c, busy);
         UpdateLabel(c, busy);
         UpdatePreview(busy);
