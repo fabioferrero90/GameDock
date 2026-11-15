@@ -1,0 +1,85 @@
+# Pubblica una release di GameDock quando si crea un tag "vX.Y.Z":
+# compila l'eseguibile autonomo, crea installer, zip portatile e SHA256SUMS.txt
+# e li carica nella release con le note di RELEASE_NOTES.md.
+#
+#   git tag v1.3.0
+#   git push origin v1.3.0
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da pubblicare (es. v1.3.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Controlla che il tag corrisponda alla versione del progetto
+        shell: pwsh
+        run: |
+          [xml]$project = Get-Content GameDock.csproj
+          $version = ($project.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          if ("v$version" -ne $env:TAG) { throw "Il tag $env:TAG non corrisponde alla versione $version in GameDock.csproj" }
+
+      - name: Installa Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      # Facoltativo: con i segreti SIGNING_CERT (file .pfx in base64) e SIGNING_PASSWORD l'eseguibile
+      # e l'installer vengono firmati; senza, la release esce non firmata
+      - name: Prepara il certificato di firma
+        shell: pwsh
+        env:
+          SIGNING_CERT: ${{ secrets.SIGNING_CERT }}
+        run: |
+          if ($env:SIGNING_CERT) {
+            $path = Join-Path $env:RUNNER_TEMP "signing.pfx"
+            [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:SIGNING_CERT))
+            "SIGNING_CERT_PATH=$path" >> $env:GITHUB_ENV
+          }
+
+      - name: Compila la release
+        shell: pwsh
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: ./build-release.ps1
+
+      - name: Elimina il certificato
+        if: always()
+        shell: pwsh
+        run: Remove-Item (Join-Path $env:RUNNER_TEMP "signing.pfx") -ErrorAction SilentlyContinue
+
+      - name: Pubblica su GitHub
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --clobber
+          } else {
+            gh release create $env:TAG @files --title "GameDock $($env:TAG.TrimStart('v'))" --notes-file RELEASE_NOTES.md --latest
+          }

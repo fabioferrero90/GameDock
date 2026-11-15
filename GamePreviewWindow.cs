@@ -62,10 +62,10 @@ internal sealed class GamePreviewWindow : Window
     /// <param name="workArea">Area di lavoro dello schermo (DIP).</param>
     /// <param name="dockReach">Spazio occupato dalla dock a partire dal bordo (DIP): il contenuto parte oltre.</param>
     /// <param name="anchor">Coordinata lungo il bordo (DIP, schermo) dell'icona del gioco.</param>
-    public void ShowFor(GameInfo info, DockEdge edge, Rect workArea, double dockReach, double anchor)
+    public void ShowFor(GameInfo info, DockEdge edge, Rect workArea, double dockReach, double anchor, string? footer = null)
     {
         _hiding = false;
-        Prepare(info, edge, workArea, dockReach, anchor);
+        Prepare(info, edge, workArea, dockReach, anchor, footer);
 
         if (!IsVisible) Show();
         BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(240)));
@@ -76,7 +76,7 @@ internal sealed class GamePreviewWindow : Window
     }
 
     /// <summary>Dimensiona la finestra e costruisce lo sfondo e il contenuto, senza mostrarla.</summary>
-    internal void Prepare(GameInfo info, DockEdge edge, Rect workArea, double dockReach, double anchor)
+    internal void Prepare(GameInfo info, DockEdge edge, Rect workArea, double dockReach, double anchor, string? footer = null)
     {
         bool horizontal = edge is DockEdge.Bottom or DockEdge.Top;
 
@@ -116,7 +116,7 @@ internal sealed class GamePreviewWindow : Window
         shade.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x0C, 0x0C, 0x12), 1));
         _shade.Background = shade;
 
-        BuildContent(info, edge, dockReach, anchor, horizontal);
+        BuildContent(info, edge, dockReach, anchor, horizontal, footer);
     }
 
     public void FadeOut()
@@ -130,7 +130,7 @@ internal sealed class GamePreviewWindow : Window
 
     // ------------------------------------------------------------------ contenuto
 
-    private void BuildContent(GameInfo info, DockEdge edge, double dockReach, double anchor, bool horizontal)
+    private void BuildContent(GameInfo info, DockEdge edge, double dockReach, double anchor, bool horizontal, string? footer)
     {
         _content.Children.Clear();
         _content.ColumnDefinitions.Clear();
@@ -192,7 +192,7 @@ internal sealed class GamePreviewWindow : Window
         }
         infoPanel.Children.Add(new TextBlock
         {
-            Text = Loc.Tr("Clic sull'icona per giocare", "Click the icon to play"),
+            Text = footer ?? Loc.Tr("Clic sull'icona per giocare", "Click the icon to play"),
             FontSize = 12.5,
             Foreground = Brush(0x99, 0xFF, 0xFF, 0xFF),
             Margin = new Thickness(0, 14, 0, 0)

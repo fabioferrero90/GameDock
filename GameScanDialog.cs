@@ -30,6 +30,11 @@ internal sealed class GameScanDialog : Window
         [GameScanner.Epic] = "#FF4A4A52",
         [GameScanner.Gog] = "#FF86328A",
         [GameScanner.Xbox] = "#FF107C10",
+        [GameScanner.Ea] = "#FFE5383B",
+        [GameScanner.Ubisoft] = "#FF2D5BE3",
+        [GameScanner.BattleNet] = "#FF148EFF",
+        [GameScanner.Rockstar] = "#FFD9A400",
+        [GameScanner.Amazon] = "#FFFF9900",
         [GameScanner.Hydra] = "#FF0F8A80"
     };
 
@@ -60,7 +65,7 @@ internal sealed class GameScanDialog : Window
         };
         _status = new TextBlock
         {
-            Text = Loc.Tr("Ricerca in Steam, Epic Games, GOG, Xbox e Hydra…", "Searching Steam, Epic Games, GOG, Xbox and Hydra…"),
+            Text = Loc.Tr("Ricerca in Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon e Hydra…", "Searching Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon and Hydra…"),
             FontSize = 12.5,
             Foreground = UiKit.Brush("#99FFFFFF"),
             Margin = new Thickness(0, 4, 0, 12)

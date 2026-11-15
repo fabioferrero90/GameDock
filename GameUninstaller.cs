@@ -17,6 +17,8 @@ internal sealed class UninstallPlan
     public required Action Start { get; init; }
     /// <summary>true quando il gioco non è più installato (controllato periodicamente, fuori dal thread della UI).</summary>
     public required Func<bool> IsGone { get; init; }
+    /// <summary>true se la disinstallazione sposta la cartella nel Cestino (lo fa GameDock, non un programma esterno).</summary>
+    public bool Recycles { get; init; }
 }
 
 /// <summary>
@@ -25,37 +27,21 @@ internal sealed class UninstallPlan
 /// </summary>
 internal static class GameUninstaller
 {
-    public static UninstallPlan? Plan(DockItem item)
+    public static UninstallPlan? Plan(DockItem item, IEnumerable<DockItem>? dockItems = null)
     {
         if (item.Kind != DockItemKind.App) return null;
         try
         {
-            string text = LaunchText(item, out string? target);
-            Func<bool> pathGone = PathGone(target ?? item.Path);
+            var info = GameLocator.Locate(item);
+            Func<bool> pathGone = PathGone(info.Target ?? item.Path);
 
-            if (Regex.Match(text, @"steam://(?:rungameid|run|launch)/(\d+)", RegexOptions.IgnoreCase) is { Success: true } steam)
-                return SteamPlan(steam.Groups[1].Value, pathGone);
-
-            if (item.Store == GameScanner.Epic &&
-                Regex.Match(text, @"com\.epicgames\.launcher://apps/([^?\s""]+)", RegexOptions.IgnoreCase) is { Success: true } epic)
-                return EpicPlan(Uri.UnescapeDataString(epic.Groups[1].Value).Split(':').Last(), pathGone);
-
-            if (item.Store == GameScanner.Xbox &&
-                Regex.Match(text, @"shell:AppsFolder\\([^!\s""]+)!", RegexOptions.IgnoreCase) is { Success: true } xbox)
-                return XboxPlan(xbox.Groups[1].Value, pathGone);
-
-            // Collegamento di Hydra: l'eseguibile del gioco è nel suo database
-            if (target == null && HydraExe(text) is { } hydraExe)
-            {
-                target = hydraExe;
-                pathGone = PathGone(hydraExe);
-            }
+            if (info.SteamAppId != null) return SteamPlan(info.SteamAppId, pathGone);
+            if (info.EpicAppName != null) return EpicPlan(info.EpicAppName, pathGone);
+            if (info.XboxFamily != null) return XboxPlan(info.XboxFamily, pathGone);
 
             // Programmi e giochi installati in una cartella: si cerca il loro programma di disinstallazione
-            string? file = target ?? item.Path;
-            if (file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
-                return null;
-            if (string.IsNullOrEmpty(file) || !(File.Exists(file) || Directory.Exists(file))) return null;
+            string file = info.Target ?? item.Path;
+            if (GameLocator.IsShortcut(file) || !(File.Exists(file) || Directory.Exists(file))) return null;
             string dir = Directory.Exists(file) ? file : Path.GetDirectoryName(file)!;
 
             if (FindRegistered(dir) is { } entry)
@@ -75,9 +61,59 @@ internal static class GameUninstaller
                     Start = () => Start(exe),
                     IsGone = pathGone
                 };
+
+            // Nessun programma di disinstallazione (es. giochi copiati in una cartella): la cartella va nel Cestino
+            if (info.Folder is { } folder && Directory.Exists(folder) && IsSafeToRecycle(folder, item, dockItems))
+                return new UninstallPlan
+                {
+                    Description = Loc.Tr($"Non c'è un programma di disinstallazione: la cartella del gioco verrà spostata nel Cestino.\n\n{folder}\n\nSe serve, puoi ripristinarla dal Cestino.",
+                                         $"There's no uninstaller: the game folder will be moved to the Recycle Bin.\n\n{folder}\n\nYou can restore it from the Recycle Bin if needed."),
+                    Start = () => Recycle(folder),
+                    IsGone = () => !Directory.Exists(folder),
+                    Recycles = true
+                };
         }
         catch (Exception ex) { App.Log($"Disinstallazione: {ex.Message}"); }
         return null;
+    }
+
+    /// <summary>
+    /// Solo la cartella di un singolo gioco: non generica (Program Files, Giochi, Documenti...), almeno due livelli
+    /// sotto la radice del disco, e senza altri elementi della dock dentro.
+    /// </summary>
+    private static bool IsSafeToRecycle(string folder, DockItem item, IEnumerable<DockItem>? dockItems)
+    {
+        string full = Path.GetFullPath(folder).TrimEnd('\\');
+        if (GameLocator.IsGenericFolder(full)) return false;
+        if (full.Split('\\', StringSplitOptions.RemoveEmptyEntries).Length < 2) return false;
+        string prefix = full + "\\";
+        foreach (var other in dockItems ?? Array.Empty<DockItem>())
+        {
+            if (other == item || other.Kind != DockItemKind.App || other.IsFolder) continue;
+            var o = GameLocator.Locate(other);
+            string? p = o.Target ?? (GameLocator.IsShortcut(other.Path) ? null : other.Path);
+            if (p != null && p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Sposta la cartella nel Cestino con la finestra di avanzamento di Windows (in un thread a parte).</summary>
+    private static void Recycle(string folder)
+    {
+        var thread = new System.Threading.Thread(() =>
+        {
+            var op = new Native.SHFILEOPSTRUCT
+            {
+                wFunc = Native.FO_DELETE,
+                pFrom = folder + "\0\0",
+                fFlags = Native.FOF_ALLOWUNDO | Native.FOF_NOCONFIRMATION | Native.FOF_WANTNUKEWARNING
+            };
+            int result = Native.SHFileOperation(ref op);
+            App.Log($"Cartella spostata nel Cestino: {folder} (esito {result}{(op.fAnyOperationsAborted ? ", annullato" : "")})");
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
     }
 
     // ------------------------------------------------------------------ negozi
@@ -86,7 +122,7 @@ internal static class GameUninstaller
     {
         Description = Loc.Tr("Steam ti chiederà di confermare la disinstallazione.", "Steam will ask you to confirm the uninstall."),
         Start = () => Start($"steam://uninstall/{appId}"),
-        IsGone = () => pathGone() || !GameScanner.SteamAppsFolders().Any(a => File.Exists(Path.Combine(a, $"appmanifest_{appId}.acf")))
+        IsGone = () => pathGone() || !GameLocator.SteamInstalled(appId)
     };
 
     private static UninstallPlan EpicPlan(string appName, Func<bool> pathGone) => new()
@@ -94,23 +130,8 @@ internal static class GameUninstaller
         Description = Loc.Tr("Si aprirà la libreria di Epic Games: clicca \"⋯\" sul gioco e scegli Disinstalla.",
                              "The Epic Games library will open: click \"⋯\" on the game and choose Uninstall."),
         Start = () => Start("com.epicgames.launcher://library"),
-        IsGone = () => pathGone() || !EpicInstalled(appName)
+        IsGone = () => pathGone() || !GameLocator.EpicInstalled(appName)
     };
-
-    private static bool EpicInstalled(string appName)
-    {
-        if (!Directory.Exists(GameScanner.EpicManifests)) return false;
-        foreach (var file in Directory.EnumerateFiles(GameScanner.EpicManifests, "*.item"))
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(file));
-                if (doc.RootElement.TryGetProperty("AppName", out var n) && n.GetString() == appName) return true;
-            }
-            catch { }
-        }
-        return false;
-    }
 
     private static UninstallPlan XboxPlan(string familyName, Func<bool> pathGone) => new()
     {
@@ -138,26 +159,6 @@ internal static class GameUninstaller
         @"^(Steam|Epic Games Launcher|GOG GALAXY|Hydra|Hydra Launcher|Xbox|EA app|EA Desktop|Origin|Ubisoft Connect|Battle\.net|" +
         @"Rockstar Games Launcher|Amazon Games|itch|Playnite|Heroic.*|GameDock)$", RegexOptions.IgnoreCase);
 
-    private static string? HydraExe(string text)
-    {
-        static (string, string)? Ids(string s) =>
-            Regex.Match(s, @"hydralauncher://run\?(?=.*\bshop=([^&\s""]+))(?=.*\bobjectId=([^&\s""]+))", RegexOptions.IgnoreCase) is { Success: true } m
-                ? (Uri.UnescapeDataString(m.Groups[1].Value), Uri.UnescapeDataString(m.Groups[2].Value))
-                : null;
-
-        if (Ids(text) is not { } wanted) return null;
-        // Il database di Hydra viene letto al massimo una volta al minuto (il menu lo chiede a ogni apertura)
-        if (_hydra == null || DateTime.Now - _hydraTime > TimeSpan.FromMinutes(1))
-        {
-            _hydra = GameScanner.ScanHydra().ToList();
-            _hydraTime = DateTime.Now;
-        }
-        return _hydra.FirstOrDefault(g => g.Launch != null && Ids(g.Launch) == wanted)?.Exe;
-    }
-
-    private static List<FoundGame>? _hydra;
-    private static DateTime _hydraTime;
-
     /// <summary>Voce di "App installate" la cui cartella contiene l'elemento (la più specifica).</summary>
     private static Registered? FindRegistered(string dir)
     {
@@ -176,7 +177,7 @@ internal static class GameUninstaller
                 if (display.Length == 0 || command.Length == 0 || Launchers.IsMatch(display)) continue;
 
                 string? folder = EntryFolder(key, command);
-                if (folder == null || IsGenericFolder(folder)) continue;
+                if (folder == null || GameLocator.IsGenericFolder(folder)) continue;
                 folder = folder.TrimEnd('\\') + "\\";
                 if (!full.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) continue;
                 if (best == null || folder.Length > best.Folder.Length)
@@ -203,29 +204,6 @@ internal static class GameUninstaller
         return null;
     }
 
-    /// <summary>Cartelle che contengono molti programmi: non identificano un'installazione.</summary>
-    private static bool IsGenericFolder(string folder)
-    {
-        string f = Path.GetFullPath(folder).TrimEnd('\\');
-        if (Path.GetPathRoot(f)?.TrimEnd('\\').Equals(f, StringComparison.OrdinalIgnoreCase) == true) return true;
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var generic = new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            Environment.GetFolderPath(Environment.SpecialFolder.System),
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            local, Path.Combine(local, "Programs"), Path.Combine(local, "Temp")
-        };
-        if (generic.Any(g => g.Length > 0 && g.TrimEnd('\\').Equals(f, StringComparison.OrdinalIgnoreCase))) return true;
-        // Cartelle-libreria come D:\Games o steamapps\common
-        string name = Path.GetFileName(f).ToLowerInvariant();
-        return name is "games" or "common" or "steamapps" or "xboxgames" or "epic games" or "gog games" or "programs";
-    }
-
     private static bool IsRegistered(string keyPath)
     {
         var parts = keyPath.Split('|');
@@ -243,7 +221,7 @@ internal static class GameUninstaller
     private static string? FindLocalUninstaller(string dir)
     {
         var d = new DirectoryInfo(dir);
-        for (int level = 0; level < 3 && d != null && !IsGenericFolder(d.FullName); level++, d = d.Parent)
+        for (int level = 0; level < 3 && d != null && !GameLocator.IsGenericFolder(d.FullName); level++, d = d.Parent)
         {
             try
             {
@@ -259,27 +237,6 @@ internal static class GameUninstaller
     }
 
     // ------------------------------------------------------------------ utilità
-
-    /// <summary>Comando di avvio, contenuto di un collegamento web o destinazione e argomenti di un .lnk.</summary>
-    private static string LaunchText(DockItem item, out string? target)
-    {
-        target = null;
-        var parts = new List<string> { item.Launch ?? "" };
-        if (item.Path.EndsWith(".url", StringComparison.OrdinalIgnoreCase) && File.Exists(item.Path))
-        {
-            try { parts.AddRange(File.ReadLines(item.Path).Where(l => l.StartsWith("URL=", StringComparison.OrdinalIgnoreCase))); }
-            catch { }
-        }
-        else if (ShellLink.Read(item.Path) is { } link)
-        {
-            parts.Add(link.Target);
-            parts.Add(link.Arguments);
-            // Un collegamento con un URI negli argomenti punta al launcher, non al gioco
-            if (File.Exists(link.Target) && !link.Arguments.Contains("://") &&
-                !link.Target.EndsWith("explorer.exe", StringComparison.OrdinalIgnoreCase)) target = link.Target;
-        }
-        return string.Join(" ", parts);
-    }
 
     /// <summary>Controllo "il file non esiste più", valido solo se il file esiste ora (non .url/.lnk).</summary>
     private static Func<bool> PathGone(string path)

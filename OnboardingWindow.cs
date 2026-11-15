@@ -228,9 +228,9 @@ internal sealed class OnboardingWindow : Window
     {
         var panel = new StackPanel();
         panel.Children.Add(Heading(Loc.Tr("Aggiungi i tuoi giochi", "Add your games")));
-        panel.Children.Add(Text(Loc.Tr("GameDock trova i giochi installati con Steam, Epic Games, GOG, Xbox (Game Pass) e Hydra Launcher. " +
+        panel.Children.Add(Text(Loc.Tr("GameDock trova i giochi installati con Steam, Epic Games, GOG, Xbox (Game Pass), EA app, Ubisoft Connect, Battle.net, Rockstar, Amazon Games e Hydra Launcher. " +
                                 "Si avviano tramite il loro launcher, così ore di gioco e obiettivi restano registrati.",
-                                "GameDock finds games installed with Steam, Epic Games, GOG, Xbox (Game Pass) and Hydra Launcher. " +
+                                "GameDock finds games installed with Steam, Epic Games, GOG, Xbox (Game Pass), EA app, Ubisoft Connect, Battle.net, Rockstar, Amazon Games and Hydra Launcher. " +
                                 "They launch through their own launcher, so playtime and achievements keep being tracked."),
             margin: new Thickness(0, 6, 0, 18)));
 

@@ -44,6 +44,8 @@ public partial class MainWindow : Window
         public required Grid Root;
         public Border? Hit;
         public TranslateTransform? Bounce;
+        public FrameworkElement? Dot;     // puntino "in esecuzione"
+        public FrameworkElement? Badge;   // avviso (aggiornamento in attesa...)
         public double Scale = 1;
         public double BaseLength;
         public double BaseCenter;
@@ -133,6 +135,390 @@ public partial class MainWindow : Window
         _backgroundTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
         _backgroundTimer.Tick += OnBackgroundTick;
         _backgroundTimer.Start();
+
+        _runningTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+        _runningTimer.Tick += async (_, _) => await RefreshRunningAsync();
+        _runningTimer.Start();
+
+        HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+        ApplyHotkey();
+        PreviewKeyDown += OnSelectionKeyDown;
+        PreviewTextInput += OnSelectionTextInput;
+        Deactivated += (_, _) => { if (_keyboardMode) ExitPadMode(); };
+
+        _padTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromSeconds(1) };
+        _padTimer.Tick += OnPadTick;
+        _padTimer.Start();
+    }
+
+    // ------------------------------------------------------------------ controller
+
+    private readonly Gamepad _pad = new();
+    private DispatcherTimer? _padTimer;
+    private bool _padMode;
+    private int _padIndex;
+    private Point _padMouse;
+
+    /// <summary>
+    /// View + Menu insieme richiamano la dock; poi croce o levetta per scegliere, LB/RB per saltare tra i gruppi,
+    /// A per aprire, B per uscire.
+    /// </summary>
+    private void OnPadTick(object? sender, EventArgs e)
+    {
+        var pressed = _pad.Poll(out var held);
+        var interval = TimeSpan.FromMilliseconds(_pad.Connected ? 33 : 1000);
+        if (_padTimer != null && _padTimer.Interval != interval) _padTimer.Interval = interval;
+        if (pressed == Gamepad.Buttons.None) return;
+
+        const Gamepad.Buttons combo = Gamepad.Buttons.Back | Gamepad.Buttons.Start;
+        if ((held & combo) == combo && (pressed & combo) != 0)
+        {
+            if (_padMode) ExitPadMode();
+            else EnterPadMode();
+            return;
+        }
+        if (_stack != null && (pressed & Gamepad.Buttons.B) != 0) { _stack.FadeClose(); return; }
+        if (!_padMode || _openMenus > 0) return;
+
+        if ((pressed & (Gamepad.Buttons.Left | Gamepad.Buttons.Up)) != 0) MovePad(-1, group: false);
+        if ((pressed & (Gamepad.Buttons.Right | Gamepad.Buttons.Down)) != 0) MovePad(1, group: false);
+        if ((pressed & Gamepad.Buttons.LB) != 0) MovePad(-1, group: true);
+        if ((pressed & Gamepad.Buttons.RB) != 0) MovePad(1, group: true);
+        if ((pressed & Gamepad.Buttons.B) != 0) ExitPadMode();
+        else if ((pressed & Gamepad.Buttons.A) != 0 && _padIndex < _cells.Count)
+        {
+            var cell = _cells[_padIndex];
+            ExitPadMode();
+            Open(cell);
+        }
+    }
+
+    private void EnterPadMode()
+    {
+        if (!_windowVisible || _fullscreenHidden || _openMenus > 0) return;
+        var apps = Enumerable.Range(0, _cells.Count).Where(i => _cells[i].Item.Kind == DockItemKind.App).ToList();
+        if (apps.Count == 0) return;
+        // Riparte dall'ultima icona scelta, oppure da quella più vicina al centro
+        if (_padIndex >= _cells.Count || _cells[_padIndex].Item.Kind != DockItemKind.App)
+            _padIndex = apps.OrderBy(i => Math.Abs(_cells[i].BaseCenter - WindowLength / 2)).First();
+        _padMode = true;
+        _padMouse = CursorInWindow();
+        SetShown(true, true);
+        EnsurePadVisible();
+        SetTimerInterval(16);
+    }
+
+    private void ExitPadMode()
+    {
+        if (!_padMode) return;
+        _padMode = false;
+        _keyboardMode = false;
+        _searchQuery = "";
+        _searchChild = null;
+        _labelCell = null;
+        _outsideSince = DateTime.Now; // con l'auto-nascondi la dock si ritira come quando il mouse esce
+    }
+
+    private void MovePad(int direction, bool group)
+    {
+        int i = _padIndex;
+        if (!group)
+        {
+            for (int j = i + direction; j >= 0 && j < _cells.Count; j += direction)
+                if (_cells[j].Item.Kind == DockItemKind.App) { i = j; break; }
+        }
+        else
+        {
+            // Primo elemento del gruppo successivo/precedente (i gruppi sono separati dai divisori)
+            int j = i;
+            while (j >= 0 && j < _cells.Count && _cells[j].Item.Kind == DockItemKind.App) j += direction;
+            while (j >= 0 && j < _cells.Count && _cells[j].Item.Kind != DockItemKind.App) j += direction;
+            if (direction < 0)
+                while (j > 0 && _cells[j - 1].Item.Kind == DockItemKind.App) j--;
+            if (j >= 0 && j < _cells.Count) i = j;
+        }
+        if (i == _padIndex) return;
+        _padIndex = i;
+        EnsurePadVisible();
+    }
+
+    // ------------------------------------------------------------------ tastiera: Ctrl+Alt+G e ricerca
+
+    private const int HotkeyId = 0x4744; // "GD"
+    private bool _keyboardMode, _hotkeyRegistered;
+    private string _searchQuery = "";
+    private DockItem? _searchChild; // risultato dentro una cartella
+
+    private void ApplyHotkey()
+    {
+        if (_hotkeyRegistered) { Native.UnregisterHotKey(_hwnd, HotkeyId); _hotkeyRegistered = false; }
+        if (!_config.Hotkey) return;
+        _hotkeyRegistered = Native.RegisterHotKey(_hwnd, HotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, 'G');
+        if (!_hotkeyRegistered) App.Log("Scorciatoia Ctrl+Alt+G già usata da un'altra app");
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == HotkeyId)
+        {
+            handled = true;
+            if (_padMode && _keyboardMode) ExitPadMode();
+            else
+            {
+                EnterPadMode();
+                if (_padMode)
+                {
+                    // La scorciatoia dà a GameDock il diritto di prendere il primo piano: serve per ricevere i tasti
+                    _keyboardMode = true;
+                    Activate();
+                    Native.SetForegroundWindow(_hwnd);
+                    Keyboard.Focus(this);
+                }
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    private void OnSelectionKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!_padMode) return;
+        switch (e.Key)
+        {
+            case Key.Left: case Key.Up: _searchChild = null; MovePad(-1, group: false); break;
+            case Key.Right: case Key.Down: _searchChild = null; MovePad(1, group: false); break;
+            case Key.Tab: _searchChild = null; MovePad(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1, group: true); break;
+            case Key.Escape: ExitPadMode(); break;
+            case Key.Back:
+                if (_searchQuery.Length > 0) Search(_searchQuery[..^1]);
+                break;
+            case Key.Enter:
+                if (_padIndex >= _cells.Count) break;
+                var cell = _cells[_padIndex];
+                var child = _searchChild;
+                ExitPadMode();
+                if (child != null) Open(child);
+                else Open(cell);
+                break;
+            default: return;
+        }
+        _labelCell = null;
+        e.Handled = true;
+    }
+
+    private void OnSelectionTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (!_padMode || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
+        Search(_searchQuery + e.Text);
+        e.Handled = true;
+    }
+
+    /// <summary>Seleziona l'elemento (anche dentro le cartelle) il cui nome corrisponde meglio a quello scritto.</summary>
+    private void Search(string query)
+    {
+        _searchQuery = query;
+        _labelCell = null;
+        string q = Names.Normalize(query);
+        if (q.Length == 0) { _searchChild = null; return; }
+
+        int bestIndex = -1, bestScore = 0;
+        DockItem? bestChild = null;
+        void Consider(int index, DockItem item, DockItem? child)
+        {
+            string name = Names.Normalize(item.Name);
+            var words = item.Name.Split(new[] { ' ', ':', '-', '_', '.' }, StringSplitOptions.RemoveEmptyEntries).Select(Names.Normalize);
+            int score = name.StartsWith(q) ? 3 : words.Any(w => w.StartsWith(q)) ? 2 : name.Contains(q) ? 1 : 0;
+            if (score > bestScore) { bestScore = score; bestIndex = index; bestChild = child; }
+        }
+        for (int i = 0; i < _cells.Count; i++)
+        {
+            var item = _cells[i].Item;
+            if (item.Kind != DockItemKind.App) continue;
+            Consider(i, item, null);
+            if (item.IsFolder)
+                foreach (var child in item.Children!) Consider(i, child, child);
+        }
+        if (bestIndex < 0) return; // nessun risultato: resta la selezione attuale
+        _padIndex = bestIndex;
+        _searchChild = bestChild;
+        EnsurePadVisible();
+    }
+
+    /// <summary>Testo dell'etichetta: nome, risultato dentro la cartella e testo cercato.</summary>
+    private string LabelText(Cell cell)
+    {
+        string name = cell.Item.Name;
+        if (_padMode && _searchChild != null && cell.Item.IsFolder) name = $"{cell.Item.Name} › {_searchChild.Name}";
+        return _padMode && _searchQuery.Length > 0 ? $"{name}    🔍 {_searchQuery}" : name;
+    }
+
+    /// <summary>Se le icone scorrono, porta al centro quella scelta.</summary>
+    private void EnsurePadVisible()
+    {
+        if (!Overflow || _padIndex >= _cells.Count) return;
+        _scrollTarget = Math.Clamp(_cells[_padIndex].BaseCenter + _scroll - WindowLength / 2, MinScroll, MaxScroll);
+    }
+
+    /// <summary>Punto (coordinate finestra) al centro dell'icona scelta, nel layout "a riposo".</summary>
+    private Point PadPoint()
+    {
+        double a = _cells[_padIndex].BaseCenter;
+        double d = EdgeGap + ShelfThickness / 2;
+        return _config.Edge switch
+        {
+            DockEdge.Bottom => new Point(a, Height - d),
+            DockEdge.Top => new Point(a, d),
+            DockEdge.Left => new Point(d, a),
+            _ => new Point(Width - d, a)
+        };
+    }
+
+    // ------------------------------------------------------------------ giochi in esecuzione
+
+    private Brush RunningBrush = Freeze(new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)));
+
+    private static readonly Brush BadgeBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x0A)));
+
+    private DispatcherTimer? _runningTimer;
+    private Dictionary<DockItem, string> _status = new();
+    private DateTime _lastStatusCheck = DateTime.MinValue;
+    private Dictionary<DockItem, List<uint>> _running = new();
+    private bool _refreshingRunning;
+
+    /// <summary>Ogni 2 secondi controlla quali elementi hanno un processo aperto e aggiorna i puntini.</summary>
+    private async Task RefreshRunningAsync()
+    {
+        if (_refreshingRunning) return;
+        _refreshingRunning = true;
+        try
+        {
+            var items = _config.AllApps.ToList();
+            var running = await Task.Run(() => RunningGames.Find(items));
+            var previous = _running;
+            _running = running;
+            OnRunningChanged(previous, running);
+            // Avvisi dei negozi: ogni 30 secondi basta
+            if (DateTime.Now - _lastStatusCheck > TimeSpan.FromSeconds(30))
+            {
+                _lastStatusCheck = DateTime.Now;
+                _status = await Task.Run(() => items
+                    .Select(i => (Item: i, Text: GameLocator.Status(i)))
+                    .Where(x => x.Text != null)
+                    .ToDictionary(x => x.Item, x => x.Text!));
+            }
+            foreach (var c in _cells)
+            {
+                if (c.Dot != null) c.Dot.Visibility = c.Item.Apps.Any(running.ContainsKey) ? Visibility.Visible : Visibility.Collapsed;
+                if (c.Badge != null) c.Badge.Visibility = c.Item.Apps.Any(_status.ContainsKey) ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+        catch (Exception ex) { App.Log($"Giochi in esecuzione: {ex.Message}"); }
+        finally { _refreshingRunning = false; }
+    }
+
+    private DateTime _lastPlayTick = DateTime.Now, _lastPlaySave = DateTime.Now;
+    private bool _playDirty;
+
+    /// <summary>
+    /// Tempo di gioco: a ogni controllo aggiunge il tempo trascorso a ogni elemento aperto (al massimo 10 s,
+    /// così una sospensione del PC non conta come gioco). Salva ogni minuto e alla chiusura di un gioco.
+    /// </summary>
+    private void OnRunningChanged(Dictionary<DockItem, List<uint>> before, Dictionary<DockItem, List<uint>> now)
+    {
+        DateTime time = DateTime.Now;
+        double delta = Math.Clamp((time - _lastPlayTick).TotalSeconds, 0, 10);
+        _lastPlayTick = time;
+
+        foreach (var item in now.Keys)
+        {
+            if (!before.ContainsKey(item)) App.Log($"Avviato: {item.Name}");
+            item.PlaySeconds += (long)Math.Round(delta);
+            item.LastPlayed = time;
+            _playDirty = true;
+        }
+        bool closed = false;
+        foreach (var item in before.Keys.Where(i => !now.ContainsKey(i)))
+        {
+            App.Log($"Chiuso: {item.Name} (totale {FormatPlayTime(item.PlaySeconds)})");
+            closed = true;
+        }
+        if (_playDirty && (closed || time - _lastPlaySave > TimeSpan.FromMinutes(1)))
+        {
+            _playDirty = false;
+            _lastPlaySave = time;
+            Save();
+        }
+    }
+
+    /// <summary>Riordina ogni gruppo (tra due divisori) dal gioco usato più di recente; i divisori restano dove sono.</summary>
+    private void SortByLastPlayed()
+    {
+        var result = new List<DockItem>();
+        var group = new List<DockItem>();
+        void Flush()
+        {
+            // OrderBy è stabile: gli elementi mai aperti mantengono l'ordine attuale, in fondo al gruppo
+            result.AddRange(group.OrderByDescending(i => i.Apps.Max(a => a.LastPlayed) ?? DateTime.MinValue));
+            group.Clear();
+        }
+        foreach (var item in _config.Items)
+        {
+            if (item.Kind == DockItemKind.Divider) { Flush(); result.Add(item); }
+            else group.Add(item);
+        }
+        Flush();
+        _config.Items.Clear();
+        _config.Items.AddRange(result);
+        Save();
+        RebuildCells();
+    }
+
+    private static string FormatPlayTime(long seconds)
+    {
+        var t = TimeSpan.FromSeconds(seconds);
+        if (t.TotalHours >= 1) return $"{(int)t.TotalHours} h {t.Minutes:00} min";
+        return $"{Math.Max(1, t.Minutes)} min";
+    }
+
+    private static string FormatLastPlayed(DateTime when)
+    {
+        var days = (DateTime.Today - when.Date).Days;
+        return days switch
+        {
+            0 => Loc.Tr("oggi", "today"),
+            1 => Loc.Tr("ieri", "yesterday"),
+            < 7 => Loc.Tr($"{days} giorni fa", $"{days} days ago"),
+            _ => when.ToString("d", Loc.Language == Loc.English ? new System.Globalization.CultureInfo("en-US") : new System.Globalization.CultureInfo("it-IT"))
+        };
+    }
+
+    /// <summary>Riga in fondo all'anteprima: stato, tempo di gioco e ultima partita.</summary>
+    private string PlayFooter(DockItem item)
+    {
+        var parts = new List<string>();
+        if (_status.TryGetValue(item, out var status)) parts.Add(status);
+        if (_running.ContainsKey(item)) parts.Add(Loc.Tr("In esecuzione · clic per tornare al gioco", "Running · click to switch to it"));
+        if (item.PlaySeconds >= 60) parts.Add(Loc.Tr($"{FormatPlayTime(item.PlaySeconds)} di gioco", $"{FormatPlayTime(item.PlaySeconds)} played"));
+        if (item.LastPlayed is { } last && !_running.ContainsKey(item)) parts.Add(Loc.Tr($"ultima partita {FormatLastPlayed(last)}", $"last played {FormatLastPlayed(last)}"));
+        if (!_running.ContainsKey(item)) parts.Add(Loc.Tr("clic sull'icona per giocare", "click the icon to play"));
+        string text = string.Join("  ·  ", parts);
+        return text.Length > 0 ? char.ToUpper(text[0]) + text[1..] : text;
+    }
+
+    /// <summary>Clic sull'icona: se è già aperto ne mostra la finestra, altrimenti lo avvia.</summary>
+    private void Open(Cell cell)
+    {
+        if (cell.Item.IsFolder)
+        {
+            ToggleStack(cell);
+            return;
+        }
+        if (_running.TryGetValue(cell.Item, out var pids) && RunningGames.Activate(pids))
+        {
+            HidePreview();
+            _noPreviewCell = cell;
+            return;
+        }
+        Launch(cell, false);
     }
 
     // ------------------------------------------------------------------ lavori in background
@@ -200,7 +586,7 @@ public partial class MainWindow : Window
     {
         var games = await Task.Run(GameScanner.ScanAll);
         var ignored = new HashSet<string>(_config.IgnoredGames, StringComparer.OrdinalIgnoreCase);
-        return games.Where(g => !ignored.Contains(GameScanner.Key(g)) && !GameScanner.IsInDock(g, _config.Items)).ToList();
+        return games.Where(g => !ignored.Contains(GameScanner.Key(g)) && !GameScanner.IsInDock(g, _config.AllApps)).ToList();
     }
 
     /// <summary>Aggiunge da sola alla dock i giochi installati dopo l'attivazione dell'opzione.</summary>
@@ -249,11 +635,24 @@ public partial class MainWindow : Window
     /// <summary>Toglie un elemento dalla dock ricordandolo, così l'aggiunta automatica non lo rimette.</summary>
     private void ForgetItem(DockItem item)
     {
-        _config.Items.Remove(item);
-        if (item.Kind != DockItemKind.App) return;
-        string key = string.IsNullOrEmpty(item.Launch) ? item.Path : item.Launch;
-        if (!_config.IgnoredGames.Contains(key, StringComparer.OrdinalIgnoreCase)) _config.IgnoredGames.Add(key);
+        RemoveFromDock(item);
+        // Una cartella rimossa porta via anche i suoi elementi
+        foreach (var app in item.Apps)
+        {
+            string key = string.IsNullOrEmpty(app.Launch) ? app.Path : app.Launch;
+            if (key.Length > 0 && !_config.IgnoredGames.Contains(key, StringComparer.OrdinalIgnoreCase)) _config.IgnoredGames.Add(key);
+        }
     }
+
+    /// <summary>Toglie l'elemento dalla dock o dalla cartella che lo contiene.</summary>
+    private void RemoveFromDock(DockItem item)
+    {
+        if (_config.Items.Remove(item)) return;
+        foreach (var folder in _config.Items.Where(i => i.IsFolder))
+            if (folder.Children!.Remove(item)) return;
+    }
+
+    private bool IsInDock(DockItem item) => _config.Items.Contains(item) || _config.AllApps.Contains(item);
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -265,6 +664,8 @@ public partial class MainWindow : Window
             return;
         }
         _timer.Stop();
+        _runningTimer?.Stop();
+        if (_playDirty) Save();
         SystemParameters.StaticPropertyChanged -= SystemParameters_Changed;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
         ConfigStore.Save(_config);
@@ -499,6 +900,7 @@ public partial class MainWindow : Window
         DockRoot.VerticalAlignment = EdgeVA;
         DockRoot.Margin = EdgeThickness(EdgeGap);
 
+        ApplyTheme();
         Shelf.CornerRadius = new CornerRadius(Math.Min(20, ShelfThickness * 0.32));
         if (horiz)
         {
@@ -563,7 +965,7 @@ public partial class MainWindow : Window
 
     private Cell CreateAppCell(DockItem item)
     {
-        var image = new Image { Source = IconHelper.GetIcon(item.IconSource), Stretch = Stretch.Uniform };
+        var image = new Image { Source = item.IsFolder ? null : IconHelper.GetIcon(item.IconSource), Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
         // Angoli leggermente arrotondati, proporzionali alla dimensione (seguono l'ingrandimento)
         image.SizeChanged += (_, e) =>
@@ -572,27 +974,276 @@ public partial class MainWindow : Window
             image.Clip = new RectangleGeometry(new Rect(e.NewSize), r, r);
         };
 
+        // Pallino arancione nell'angolo quando il negozio segnala qualcosa (aggiornamento, installazione incompleta)
+        var badge = new System.Windows.Shapes.Ellipse
+        {
+            Width = Math.Round(BaseSize * 0.24),
+            Height = Math.Round(BaseSize * 0.24),
+            Fill = BadgeBrush,
+            Stroke = Brushes.White,
+            StrokeThickness = 1.5,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -2, -2, 0),
+            IsHitTestVisible = false,
+            Visibility = item.Apps.Any(_status.ContainsKey) ? Visibility.Visible : Visibility.Collapsed
+        };
+        var icon = new Grid();
+        icon.Children.Add(item.IsFolder ? FolderTile(item) : image);
+        icon.Children.Add(badge);
+
         var bounce = new TranslateTransform();
         var hit = new Border
         {
             Background = HitBrush,
             CornerRadius = new CornerRadius(8),
-            Child = image,
+            Child = icon,
             HorizontalAlignment = EdgeHA,
             VerticalAlignment = EdgeVA,
             Margin = EdgeThickness(Pad),
             RenderTransform = bounce
         };
 
+        // Puntino tra l'icona e il bordo dello schermo quando il gioco è aperto, come sul Mac
+        var dot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 4.5,
+            Height = 4.5,
+            Fill = RunningBrush,
+            IsHitTestVisible = false,
+            HorizontalAlignment = IsHorizontal ? HorizontalAlignment.Center : EdgeHA,
+            VerticalAlignment = IsHorizontal ? EdgeVA : VerticalAlignment.Center,
+            Margin = EdgeThickness(1.5),
+            Visibility = item.Apps.Any(_running.ContainsKey) ? Visibility.Visible : Visibility.Collapsed
+        };
+
         var root = new Grid();
         root.Children.Add(hit);
-        var cell = new Cell { Item = item, Root = root, Hit = hit, Bounce = bounce, BaseLength = BaseSize + Spacing };
+        root.Children.Add(dot);
+        var cell = new Cell { Item = item, Root = root, Hit = hit, Bounce = bounce, Dot = dot, Badge = badge, BaseLength = BaseSize + Spacing };
         root.Tag = cell;
-        AttachPointer(cell, hit, onClick: () => Launch(cell, false));
+        AttachPointer(cell, hit, onClick: () => Open(cell));
         return cell;
     }
 
-    private static readonly Brush DividerBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF)));
+    // ------------------------------------------------------------------ aspetto
+
+    private static readonly (string Key, string It, string En, Color Color)[] Themes =
+    {
+        ("Graphite", "Grafite", "Graphite", Color.FromRgb(0x1C, 0x1C, 0x21)),
+        ("Midnight", "Blu notte", "Midnight blue", Color.FromRgb(0x12, 0x1A, 0x33)),
+        ("Purple", "Viola", "Purple", Color.FromRgb(0x24, 0x16, 0x3A)),
+        ("Forest", "Verde bosco", "Forest green", Color.FromRgb(0x10, 0x26, 0x1C)),
+        ("Black", "Nero", "Black", Color.FromRgb(0x05, 0x05, 0x07)),
+        ("Light", "Chiaro", "Light", Color.FromRgb(0xE8, 0xE8, 0xEE))
+    };
+
+    private static readonly (string Key, string It, string En, Color Color)[] Accents =
+    {
+        ("White", "Bianco", "White", Color.FromRgb(0xFF, 0xFF, 0xFF)),
+        ("Blue", "Blu", "Blue", Color.FromRgb(0x0A, 0x84, 0xFF)),
+        ("Violet", "Viola", "Violet", Color.FromRgb(0xA3, 0x6B, 0xFF)),
+        ("Green", "Verde", "Green", Color.FromRgb(0x30, 0xD1, 0x58)),
+        ("Orange", "Arancione", "Orange", Color.FromRgb(0xFF, 0x9F, 0x0A)),
+        ("Pink", "Rosa", "Pink", Color.FromRgb(0xFF, 0x4F, 0x9A))
+    };
+
+    private static readonly (double Value, string It, string En)[] Opacities =
+    {
+        (0.35, "Trasparente", "Transparent"), (0.65, "Normale", "Normal"), (0.9, "Piena", "Solid")
+    };
+
+    /// <summary>Colore e trasparenza della mensola, colore dell'indicatore e dei puntini.</summary>
+    private void ApplyTheme()
+    {
+        var shelf = Themes.FirstOrDefault(x => x.Key == _config.Theme, Themes[0]).Color;
+        byte alpha = (byte)Math.Round(Math.Clamp(_config.ShelfOpacity, 0.15, 1) * 255);
+        Shelf.Background = Freeze(new SolidColorBrush(Color.FromArgb(alpha, shelf.R, shelf.G, shelf.B)));
+        bool light = _config.Theme == "Light";
+        Shelf.BorderBrush = Freeze(new SolidColorBrush(light ? Color.FromArgb(0x33, 0, 0, 0) : Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF)));
+
+        var accent = Accents.FirstOrDefault(x => x.Key == _config.Accent, Accents[0]).Color;
+        // Su una mensola chiara un puntino bianco non si vedrebbe
+        if (light && _config.Accent == "White") accent = Color.FromRgb(0x30, 0x30, 0x36);
+        RunningBrush = Freeze(new SolidColorBrush(Color.FromArgb(0xE6, accent.R, accent.G, accent.B)));
+        DividerBrush = Freeze(new SolidColorBrush(light ? Color.FromArgb(0x66, 0, 0, 0) : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF)));
+        EmptyHint.Foreground = light ? Brushes.Black : Freeze(new SolidColorBrush(Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF)));
+        Indicator.Background = Freeze(new SolidColorBrush(Color.FromArgb(0xE6, accent.R, accent.G, accent.B)));
+    }
+
+    private MenuItem AppearanceMenu()
+    {
+        var menu = new MenuItem { Header = Loc.Tr("Aspetto", "Appearance") };
+        void Group(string header, IEnumerable<(string Label, bool Selected, Action Apply)> options)
+        {
+            var sub = new MenuItem { Header = header };
+            foreach (var (label, selected, apply) in options)
+                sub.Items.Add(Item(label, () => { apply(); Save(); ApplyLayout(); }, selected));
+            menu.Items.Add(sub);
+        }
+        Group(Loc.Tr("Colore della dock", "Dock color"),
+            Themes.Select(x => (Loc.Tr(x.It, x.En), _config.Theme == x.Key, (Action)(() => _config.Theme = x.Key))));
+        Group(Loc.Tr("Trasparenza", "Transparency"),
+            Opacities.Select(x => (Loc.Tr(x.It, x.En), Math.Abs(_config.ShelfOpacity - x.Value) < 0.01, (Action)(() => _config.ShelfOpacity = x.Value))));
+        Group(Loc.Tr("Colore dei puntini e dell'indicatore", "Dot and indicator color"),
+            Accents.Select(x => (Loc.Tr(x.It, x.En), _config.Accent == x.Key, (Action)(() => _config.Accent = x.Key))));
+        return menu;
+    }
+
+    // ------------------------------------------------------------------ cartelle
+
+    private static readonly Brush FolderBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x59, 0x50, 0x50, 0x5A)));
+    private static readonly Brush FolderBorderBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush DropTargetBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)));
+
+    /// <summary>Icona di una cartella: riquadro di vetro con le prime quattro icone in miniatura.</summary>
+    private static FrameworkElement FolderTile(DockItem folder)
+    {
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Rows = 2, Columns = 2 };
+        foreach (var child in folder.Children!.Take(4))
+        {
+            var mini = new Image { Source = IconHelper.GetIcon(child.IconSource), Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(mini, BitmapScalingMode.HighQuality);
+            mini.SizeChanged += (_, e) =>
+            {
+                double r = Math.Min(e.NewSize.Width, e.NewSize.Height) * IconCornerRatio;
+                mini.Clip = new RectangleGeometry(new Rect(e.NewSize), r, r);
+            };
+            grid.Children.Add(mini);
+        }
+        var tile = new Border { Background = FolderBrush, BorderBrush = FolderBorderBrush, BorderThickness = new Thickness(1), Child = grid };
+        tile.SizeChanged += (_, e) =>
+        {
+            double s = Math.Min(e.NewSize.Width, e.NewSize.Height);
+            tile.CornerRadius = new CornerRadius(s * 0.22);
+            tile.Padding = new Thickness(s * 0.11);
+            foreach (FrameworkElement m in grid.Children) m.Margin = new Thickness(s * 0.03);
+        };
+        return tile;
+    }
+
+    private FolderStackWindow? _stack;
+
+    private void ToggleStack(Cell cell)
+    {
+        if (_stack != null)
+        {
+            bool same = _stack.Folder == cell.Item;
+            _stack.FadeClose();
+            if (same) return;
+        }
+        HidePreview();
+        var center = cell.Hit!.TranslatePoint(new Point(cell.Hit.ActualWidth / 2, cell.Hit.ActualHeight / 2), this);
+        var stack = new FolderStackWindow(cell.Item, _config.Edge, new Point(Left + center.X, Top + center.Y), DockWorkArea,
+            EdgeGap + ShelfThickness + 4, item => Open(item), StackMenu);
+        _stack = stack;
+        _openMenus++;
+        stack.Closed += (_, _) =>
+        {
+            _openMenus = Math.Max(0, _openMenus - 1);
+            if (_stack == stack) _stack = null;
+        };
+        stack.Show();
+    }
+
+    /// <summary>Apre un elemento dentro una cartella (o ne mostra la finestra se è già aperto).</summary>
+    private void Open(DockItem item)
+    {
+        if (_running.TryGetValue(item, out var pids) && RunningGames.Activate(pids)) return;
+        Launch(item, false, null);
+    }
+
+    /// <summary>Menu contestuale di un elemento dentro il riquadro della cartella.</summary>
+    private ContextMenu StackMenu(DockItem item)
+    {
+        var menu = new ContextMenu();
+        var folder = _config.Items.FirstOrDefault(f => f.IsFolder && f.Children!.Contains(item));
+        void Close() => _stack?.FadeClose();
+        menu.Items.Add(Item(Loc.Tr("Apri", "Open"), () => { Close(); Open(item); }));
+        menu.Items.Add(Item(Loc.Tr("Mostra in Esplora file", "Show in File Explorer"), () => { Close(); RevealInExplorer(item.Path); }));
+        menu.Items.Add(new Separator());
+        if (folder != null)
+            menu.Items.Add(Item(Loc.Tr("Sposta nella dock", "Move to the dock"), () =>
+            {
+                Close();
+                folder.Children!.Remove(item);
+                _config.Items.Insert(_config.Items.IndexOf(folder) + 1, item);
+                Save();
+                RebuildCells();
+            }));
+        menu.Items.Add(Item(Loc.Tr("Rimuovi dalla cartella", "Remove from folder"), () =>
+        {
+            Close();
+            ForgetItem(item);
+            Save();
+            RebuildCells();
+        }));
+        if (GameUninstaller.Plan(item, _config.AllApps) is { } plan)
+            menu.Items.Add(Item(Loc.Tr("Disinstalla…", "Uninstall…"), () => { Close(); Uninstall(item, plan); }));
+
+        if (_stack != null)
+        {
+            var stack = _stack;
+            menu.Opened += (_, _) => stack.ContextMenuOpen = true;
+            menu.Closed += (_, _) =>
+            {
+                stack.ContextMenuOpen = false;
+                if (!stack.IsActive) stack.FadeClose();
+            };
+        }
+        return menu;
+    }
+
+    /// <summary>Sposta un elemento della dock in una cartella (nuova se folder è null).</summary>
+    private void MoveToFolder(DockItem item, DockItem? folder)
+    {
+        int index = _config.Items.IndexOf(item);
+        RemoveFromDock(item);
+        if (folder == null)
+        {
+            folder = DockItem.Folder(Loc.Tr("Cartella", "Folder"));
+            _config.Items.Insert(Math.Clamp(index, 0, _config.Items.Count), folder);
+        }
+        folder.Children!.Add(item);
+        Save();
+        RebuildCells();
+    }
+
+    /// <summary>Svuota la cartella: i suoi elementi tornano nella dock al suo posto.</summary>
+    private void UnpackFolder(DockItem folder)
+    {
+        int index = _config.Items.IndexOf(folder);
+        _config.Items.RemoveAt(index);
+        _config.Items.InsertRange(index, folder.Children!);
+        Save();
+        RebuildCells();
+    }
+
+    /// <summary>Cartella sotto il punto (coordinate di ItemsHost), se ci si trova nella sua parte centrale.</summary>
+    private Cell? FolderAt(Point posInHost)
+    {
+        double a = IsHorizontal ? posInHost.X : posInHost.Y;
+        foreach (var c in _cells)
+        {
+            if (!c.Item.IsFolder || c == _dragCell || c.Root.Visibility != Visibility.Visible) continue;
+            var pos = c.Root.TranslatePoint(new Point(0, 0), ItemsHost);
+            double center = IsHorizontal ? pos.X + c.Root.ActualWidth / 2 : pos.Y + c.Root.ActualHeight / 2;
+            if (Math.Abs(a - center) < BaseSize * 0.34) return c;
+        }
+        return null;
+    }
+
+    private Cell? _dropFolder;
+
+    private void SetDropFolder(Cell? cell)
+    {
+        if (_dropFolder == cell) return;
+        if (_dropFolder?.Hit != null) _dropFolder.Hit.Background = HitBrush;
+        _dropFolder = cell;
+        if (cell?.Hit != null) cell.Hit.Background = DropTargetBrush;
+    }
+
+    private Brush DividerBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF)));
 
     private static T Freeze<T>(T freezable) where T : Freezable
     {
@@ -736,6 +1387,12 @@ public partial class MainWindow : Window
         }
 
         Point c = CursorInWindow();
+        if (_padMode)
+        {
+            // Muovere il mouse riporta al comando col mouse; altrimenti il "cursore" è l'icona scelta col controller
+            if ((c - _padMouse).Length > 4 || _padIndex >= _cells.Count) ExitPadMode();
+            else c = PadPoint();
+        }
 
         // Un drag esterno può terminare senza DragLeave (es. rilascio su un'area trasparente)
         if (_externalDragOver && (!IsInsideDock(c, 24) || !leftDown))
@@ -804,7 +1461,7 @@ public partial class MainWindow : Window
     {
         var cell = _labelCell;
         if (cell != _noPreviewCell) _noPreviewCell = null;
-        if (!_config.GamePreview || busy || cell == null || cell.Item.Kind != DockItemKind.App || cell == _noPreviewCell)
+        if (!_config.GamePreview || busy || cell == null || cell.Item.Kind != DockItemKind.App || cell.Item.IsFolder || cell == _noPreviewCell || _stack != null)
         {
             _hoverCell = null;
             HidePreview();
@@ -833,7 +1490,7 @@ public partial class MainWindow : Window
         _preview ??= new GamePreviewWindow();
         double reach = EdgeGap + ItemThickness + 8;
         double anchor = (IsHorizontal ? Left : Top) + _hoverCenter;
-        _preview.ShowFor(info, _config.Edge, DockWorkArea, reach, anchor);
+        _preview.ShowFor(info, _config.Edge, DockWorkArea, reach, anchor, PlayFooter(cell.Item));
         _previewShown = true;
         NameLabel.Visibility = Visibility.Collapsed;
 
@@ -918,7 +1575,7 @@ public partial class MainWindow : Window
 
         if (hovered != _labelCell)
         {
-            NameText.Text = hovered.Item.Name;
+            NameText.Text = LabelText(hovered);
             NameLabel.Visibility = Visibility.Visible;
             if (_labelCell == null)
                 NameLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
@@ -959,7 +1616,7 @@ public partial class MainWindow : Window
 
     private void ScanGames()
     {
-        var dialog = new GameScanDialog(_config.Items) { Owner = this };
+        var dialog = new GameScanDialog(_config.AllApps.ToList()) { Owner = this };
         _openMenus++;
         try
         {
@@ -1226,10 +1883,12 @@ public partial class MainWindow : Window
 
     // ------------------------------------------------------------------ avvio elementi
 
-    private void Launch(Cell cell, bool asAdmin)
+    private void Launch(Cell cell, bool asAdmin) => Launch(cell.Item, asAdmin, cell);
+
+    private void Launch(DockItem item, bool asAdmin, Cell? cell)
     {
-        string path = cell.Item.Path;
-        string? launch = cell.Item.Launch;
+        string path = item.Path;
+        string? launch = item.Launch;
         if (string.IsNullOrEmpty(launch) && !File.Exists(path) && !Directory.Exists(path))
         {
             MessageBox.Show(Loc.Tr($"Elemento non trovato:\n{path}", $"Item not found:\n{path}"), "GameDock", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -1255,8 +1914,11 @@ public partial class MainWindow : Window
             }
             Process.Start(psi);
             HidePreview();
-            _noPreviewCell = cell; // niente anteprima finché il mouse resta sull'icona appena avviata
-            Bounce(cell);
+            if (cell != null)
+            {
+                _noPreviewCell = cell; // niente anteprima finché il mouse resta sull'icona appena avviata
+                Bounce(cell);
+            }
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
@@ -1264,7 +1926,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(Loc.Tr($"Impossibile aprire \"{cell.Item.Name}\":\n{ex.Message}", $"Couldn't open \"{cell.Item.Name}\":\n{ex.Message}"), "GameDock",
+            MessageBox.Show(Loc.Tr($"Impossibile aprire \"{item.Name}\":\n{ex.Message}", $"Couldn't open \"{item.Name}\":\n{ex.Message}"), "GameDock",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -1348,6 +2010,7 @@ public partial class MainWindow : Window
         {
             _internalDrag = false;
             RemovePlaceholder();
+            SetDropFolder(null);
             // Trascinato fuori dalla dock = rimosso (come su macOS)
             if (!_droppedInside && !IsInsideDock(CursorInWindow(), 40))
             {
@@ -1381,6 +2044,14 @@ public partial class MainWindow : Window
             else if (along > MaxDockLength - zone) _scrollTarget = Math.Min(MaxScroll, _scrollTarget + speed);
         }
 
+        // Sopra una cartella: l'elemento ci finisce dentro invece di essere inserito accanto
+        var folder = _dragCell?.Item.IsFolder == true ? null : FolderAt(e.GetPosition(ItemsHost));
+        SetDropFolder(folder);
+        if (folder != null)
+        {
+            RemovePlaceholder();
+            return;
+        }
         ShowPlaceholder(ComputeInsertIndex(e.GetPosition(ItemsHost)));
     }
 
@@ -1391,6 +2062,7 @@ public partial class MainWindow : Window
         if (new Rect(DockRoot.RenderSize).Contains(p)) return;
         _externalDragOver = false;
         RemovePlaceholder();
+        SetDropFolder(null);
     }
 
     private void DockRoot_Drop(object sender, DragEventArgs e)
@@ -1399,7 +2071,17 @@ public partial class MainWindow : Window
         int index = _placeholderIndex >= 0 ? _placeholderIndex : ComputeInsertIndex(e.GetPosition(ItemsHost));
         RemovePlaceholder();
         _externalDragOver = false;
+        var folder = _dropFolder?.Item;
+        SetDropFolder(null);
 
+        if (_internalDrag && _dragCell != null && folder != null)
+        {
+            _droppedInside = true;
+            RemoveFromDock(_dragCell.Item);
+            folder.Children!.Add(_dragCell.Item);
+            Save();
+            return;
+        }
         if (_internalDrag && _dragCell != null)
         {
             _droppedInside = true;
@@ -1423,13 +2105,13 @@ public partial class MainWindow : Window
                 return;
             }
         }
-        index = Math.Clamp(index, 0, _config.Items.Count);
+        var target = folder?.Children ?? _config.Items;
+        index = folder != null ? target.Count : Math.Clamp(index, 0, target.Count);
         foreach (var path in paths)
         {
-            if (_config.Items.Any(i => i.Kind == DockItemKind.App &&
-                                       string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase)))
+            if (_config.AllApps.Any(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase)))
                 continue;
-            _config.Items.Insert(index++, DockItem.FromPath(path));
+            target.Insert(index++, DockItem.FromPath(path));
         }
         Save();
         RebuildCells();
@@ -1496,10 +2178,26 @@ public partial class MainWindow : Window
         }
 
         var menu = new ContextMenu();
-        if (cell?.Item.Kind == DockItemKind.App)
+        if (cell?.Item.IsFolder == true)
         {
             var c = cell;
-            menu.Items.Add(Item(Loc.Tr("Apri", "Open"), () => Launch(c, false)));
+            menu.Items.Add(Item(Loc.Tr("Apri", "Open"), () => Open(c)));
+            menu.Items.Add(Item(Loc.Tr("Rinomina…", "Rename…"), () => Rename(c)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item(IsHorizontal ? Loc.Tr("Aggiungi divisore a sinistra", "Add divider on the left") : Loc.Tr("Aggiungi divisore sopra", "Add divider above"),
+                () => InsertDivider(_config.Items.IndexOf(c.Item))));
+            menu.Items.Add(Item(IsHorizontal ? Loc.Tr("Aggiungi divisore a destra", "Add divider on the right") : Loc.Tr("Aggiungi divisore sotto", "Add divider below"),
+                () => InsertDivider(_config.Items.IndexOf(c.Item) + 1)));
+            menu.Items.Add(Item(Loc.Tr("Svuota cartella nella dock", "Unpack folder into the dock"), () => UnpackFolder(c.Item)));
+            menu.Items.Add(Item(Loc.Tr("Rimuovi cartella e contenuto", "Remove folder and its contents"), () => RemoveItemAnimated(c)));
+            menu.Items.Add(new Separator());
+        }
+        else if (cell?.Item.Kind == DockItemKind.App)
+        {
+            var c = cell;
+            menu.Items.Add(Item(_running.ContainsKey(c.Item) ? Loc.Tr("Mostra", "Show") : Loc.Tr("Apri", "Open"), () => Open(c)));
+            if (_running.ContainsKey(c.Item))
+                menu.Items.Add(Item(Loc.Tr("Apri un'altra istanza", "Open another instance"), () => Launch(c, false)));
             string ext = Path.GetExtension(c.Item.Path).ToLowerInvariant();
             if (string.IsNullOrEmpty(c.Item.Launch) && ext is ".exe" or ".lnk" or ".bat" or ".cmd" or ".msc")
                 menu.Items.Add(Item(Loc.Tr("Esegui come amministratore", "Run as administrator"), () => Launch(c, true)));
@@ -1522,11 +2220,20 @@ public partial class MainWindow : Window
                 () => InsertDivider(_config.Items.IndexOf(c.Item))));
             menu.Items.Add(Item(IsHorizontal ? Loc.Tr("Aggiungi divisore a destra", "Add divider on the right") : Loc.Tr("Aggiungi divisore sotto", "Add divider below"),
                 () => InsertDivider(_config.Items.IndexOf(c.Item) + 1)));
+            var folders = new MenuItem { Header = Loc.Tr("Sposta in cartella", "Move to folder") };
+            foreach (var f in _config.Items.Where(i => i.IsFolder))
+            {
+                var target = f;
+                folders.Items.Add(Item(f.Name, () => MoveToFolder(c.Item, target)));
+            }
+            if (folders.Items.Count > 0) folders.Items.Add(new Separator());
+            folders.Items.Add(Item(Loc.Tr("Nuova cartella", "New folder"), () => MoveToFolder(c.Item, null)));
+            menu.Items.Add(folders);
             menu.Items.Add(Item(Loc.Tr("Rimuovi dalla Dock", "Remove from Dock"),() => RemoveItemAnimated(c)));
-            if (GameUninstaller.Plan(c.Item) is { } plan)
+            if (GameUninstaller.Plan(c.Item, _config.AllApps) is { } plan)
                 menu.Items.Add(Item(_uninstalling.Contains(c.Item)
                         ? Loc.Tr("Disinstallazione in corso…", "Uninstalling…")
-                        : Loc.Tr("Disinstalla…", "Uninstall…"), () => Uninstall(c.Item, plan)));
+                        : plan.Recycles ? Loc.Tr("Disinstalla (sposta nel Cestino)…", "Uninstall (move to Recycle Bin)…") : Loc.Tr("Disinstalla…", "Uninstall…"), () => Uninstall(c.Item, plan)));
             menu.Items.Add(new Separator());
         }
         else if (cell?.Item.Kind == DockItemKind.Divider)
@@ -1538,12 +2245,19 @@ public partial class MainWindow : Window
         else
         {
             menu.Items.Add(Item(Loc.Tr("Aggiungi divisore", "Add divider"),() => InsertDivider(_config.Items.Count)));
+            menu.Items.Add(Item(Loc.Tr("Nuova cartella", "New folder"), () =>
+            {
+                _config.Items.Add(DockItem.Folder(Loc.Tr("Cartella", "Folder")));
+                Save();
+                RebuildCells();
+            }));
             menu.Items.Add(new Separator());
         }
 
         menu.Items.Add(Item(Loc.Tr("Cerca giochi installati…", "Find installed games…"), ScanGames));
         menu.Items.Add(Item(Loc.Tr("Configurazione guidata…", "Setup wizard…"), ShowOnboarding));
-        menu.Items.Add(Item(Loc.Tr("Migliora icone a bassa risoluzione", "Improve low-resolution icons"),() => _ = ImproveIconsAsync(_config.Items.ToList(), report: true)));
+        menu.Items.Add(Item(Loc.Tr("Migliora icone a bassa risoluzione", "Improve low-resolution icons"),() => _ = ImproveIconsAsync(_config.AllApps.ToList(), report: true)));
+        menu.Items.Add(Item(Loc.Tr("Ordina per ultima partita", "Sort by last played"), SortByLastPlayed));
         menu.Items.Add(Item(Loc.Tr("Aggiungi automaticamente i nuovi giochi", "Automatically add new games"),
             () => _ = SetAutoAddGamesAsync(!_config.AutoAddGames), _config.AutoAddGames));
         menu.Items.Add(new Separator());
@@ -1581,6 +2295,7 @@ public partial class MainWindow : Window
                 Math.Abs(_config.IconSize - size) < 0.5));
         }
         menu.Items.Add(sizes);
+        menu.Items.Add(AppearanceMenu());
 
         menu.Items.Add(Item(Loc.Tr("Ingrandimento al passaggio", "Magnify on hover"),() =>
         {
@@ -1599,6 +2314,10 @@ public partial class MainWindow : Window
         {
             try { Autostart.Set(!autostart); } catch { }
         }, autostart));
+        menu.Items.Add(Item(Loc.Tr("Scorciatoia Ctrl+Alt+G (ricerca)", "Ctrl+Alt+G shortcut (search)"), () =>
+        {
+            _config.Hotkey = !_config.Hotkey; Save(); ApplyHotkey();
+        }, _config.Hotkey));
         menu.Items.Add(Item(Loc.Tr("Anteprima del gioco al passaggio", "Game preview on hover"), () =>
         {
             _config.GamePreview = !_config.GamePreview; Save();
@@ -1695,14 +2414,14 @@ public partial class MainWindow : Window
             catch { gone = false; }
             busy = false;
 
-            if (!gone && DateTime.Now < until && _config.Items.Contains(item)) return;
+            if (!gone && DateTime.Now < until && IsInDock(item)) return;
             watch.Stop();
             _uninstalling.Remove(item);
-            if (!gone || !_config.Items.Contains(item)) return;
+            if (!gone || !IsInDock(item)) return;
 
             App.Log($"Gioco disinstallato, tolto dalla dock: {item.Name}");
             if (_cells.FirstOrDefault(c => c.Item == item) is { } cell) RemoveItemAnimated(cell, forget: false);
-            else { _config.Items.Remove(item); Save(); RebuildCells(); }
+            else { RemoveFromDock(item); Save(); RebuildCells(); }
         };
         watch.Start();
     }

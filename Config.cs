@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Win32;
@@ -21,11 +22,25 @@ public class DockItem
     // Facoltativi, usati dai giochi trovati con la scansione dei negozi
     public string? Launch { get; set; }        // URI/comando di avvio (es. steam://rungameid/...)
     public string? Icon { get; set; }          // immagine o file da cui prendere l'icona, al posto di Path
-    public string? Store { get; set; }         // Steam, Epic, GOG, Xbox
+    public string? Store { get; set; }         // Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon, Hydra
     public string? OriginalName { get; set; }  // nome da ripristinare con "Rinomina"
     public string? DefaultIcon { get; set; }   // icona da ripristinare con "Ripristina icona originale"
 
+    // Tempo di gioco misurato da GameDock mentre l'elemento è in esecuzione
+    public long PlaySeconds { get; set; }
+    public DateTime? LastPlayed { get; set; }
+
+    // Cartella: un'icona della dock che contiene altri elementi (si apre a riquadro al clic)
+    public List<DockItem>? Children { get; set; }
+
+    [JsonIgnore] public bool IsFolder => Children != null;
     [JsonIgnore] public string IconSource => string.IsNullOrEmpty(Icon) ? Path : Icon;
+
+    public static DockItem Folder(string name) => new() { Kind = DockItemKind.App, Name = name, OriginalName = name, Children = new() };
+
+    /// <summary>L'elemento, o i suoi elementi se è una cartella.</summary>
+    [JsonIgnore] public IEnumerable<DockItem> Apps =>
+        Kind != DockItemKind.App ? Array.Empty<DockItem>() : IsFolder ? Children! : new[] { this };
 
     public static DockItem Divider() => new() { Kind = DockItemKind.Divider };
 
@@ -68,6 +83,11 @@ public class DockConfig
     public bool OnboardingCompleted { get; set; } = true;
     public string? Language { get; set; }             // "it" o "en"; null = lingua di Windows
     public bool GamePreview { get; set; } = true;     // anteprima del gioco al passaggio prolungato del mouse
+    // Aspetto
+    public string Theme { get; set; } = "Graphite";   // colore della mensola
+    public double ShelfOpacity { get; set; } = 0.65;
+    public string Accent { get; set; } = "White";      // indicatore e puntini "in esecuzione"
+    public bool Hotkey { get; set; } = true;          // Ctrl+Alt+G richiama la dock con la ricerca
     public string? Monitor { get; set; }              // nome del dispositivo (es. \\.\DISPLAY2); null = schermo principale
 
     // Aggiornamenti dell'app
@@ -79,6 +99,9 @@ public class DockConfig
     public bool AutoAddGames { get; set; }
     public List<string> IgnoredGames { get; set; } = new(); // giochi rimossi a mano: non vengono riaggiunti
     public List<DockItem> Items { get; set; } = new();
+
+    /// <summary>Tutti i programmi e giochi, compresi quelli dentro le cartelle.</summary>
+    [JsonIgnore] public IEnumerable<DockItem> AllApps => Items.SelectMany(i => i.Apps);
 }
 
 public static class ConfigStore

@@ -20,6 +20,22 @@ dotnet publish (Join-Path $root "GameDock.csproj") -c Release -r win-x64 --self-
     -p:EnableCompressionInSingleFile=true -p:DebugType=None -o $publish
 if ($LASTEXITCODE -ne 0) { throw "Compilazione fallita" }
 
+# Firma digitale (facoltativa): con un certificato di firma del codice Windows non mostra più l'avviso
+# "app non riconosciuta". Variabili: SIGNING_CERT_PATH (file .pfx) e SIGNING_PASSWORD.
+$signtool = $null
+if ($env:SIGNING_CERT_PATH -and (Test-Path $env:SIGNING_CERT_PATH)) {
+    $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if (-not $signtool) { throw "signtool.exe non trovato (Windows SDK)" }
+}
+function Sign($file) {
+    if (-not $signtool) { return }
+    & $signtool sign /f $env:SIGNING_CERT_PATH /p $env:SIGNING_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "GameDock" $file
+    if ($LASTEXITCODE -ne 0) { throw "Firma di $file fallita" }
+    Write-Host "Firmato: $(Split-Path $file -Leaf)" -ForegroundColor Green
+}
+Sign (Join-Path $publish "GameDock.exe")
+
 Compress-Archive -Path (Join-Path $publish "GameDock.exe") -DestinationPath (Join-Path $dist "GameDock-$version-portable.zip")
 
 $iscc = @(
@@ -31,6 +47,7 @@ if (-not $iscc) { throw "Inno Setup 6 non trovato: installalo con 'winget instal
 
 & $iscc "/DAppVersion=$version" /Q (Join-Path $root "installer\GameDock.iss")
 if ($LASTEXITCODE -ne 0) { throw "Creazione dell'installer fallita" }
+Sign (Join-Path $dist "GameDock-Setup-$version.exe")
 
 Get-ChildItem $dist -File | ForEach-Object {
     $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

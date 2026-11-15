@@ -6,7 +6,7 @@
 
 <p align="center">
   Una dock in stile macOS per Windows, pensata per i giochi.<br>
-  Trova da sola i giochi installati con Steam, Epic Games, GOG, Xbox e Hydra e li avvia con un clic.
+  Trova da sola i giochi installati con Steam, Epic Games, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon e Hydra e li avvia con un clic.
 </p>
 
 <p align="center">
@@ -36,16 +36,21 @@
 - **Dock in stile macOS** con mensola traslucida, ingrandimento delle icone al passaggio del mouse, rimbalzo all'avvio e nome del gioco al passaggio.
 - **Su qualsiasi lato dello schermo**: in basso, in alto, a sinistra o a destra. Si sposta trascinandola.
 - **Trascina e rilascia**: giochi, programmi, collegamenti, cartelle, file e link dal browser, con la loro icona originale fino a 256 px.
-- **Divisori** per organizzare le icone in gruppi.
+- **Divisori** e **cartelle** per organizzare le icone: una cartella mostra le prime quattro icone e al clic si apre a riquadro.
+- **Giochi aperti in evidenza**: un puntino sotto l'icona dei giochi in esecuzione; il clic riporta in primo piano la finestra invece di avviarlo di nuovo.
+- **Tempo di gioco**: GameDock conta quanto giochi a ogni titolo e quando l'hai aperto l'ultima volta, e può ordinare la dock per ultima partita.
+- **Avvisi dei negozi**: un pallino arancione segnala aggiornamenti in attesa o installazioni incomplete su Steam ed Epic.
+- **Controller e tastiera**: View + Menu sul controller o **Ctrl+Alt+G** richiamano la dock; si sceglie con croce o frecce, si cerca scrivendo il nome.
 - **Nascondi automaticamente**: la dock esce dallo schermo quando non serve e un indicatore sul bordo mostra dove richiamarla.
 - **Si nasconde con le app a schermo intero** (giochi, video, browser in F11). Le finestre semplicemente ingrandite non la nascondono.
-- **Ricerca dei giochi installati** su Steam, Epic Games, GOG, Xbox (Game Pass / Microsoft Store) e Hydra Launcher, con avvio tramite il launcher originale.
+- **Ricerca dei giochi installati** su Steam, Epic Games, GOG, Xbox (Game Pass / Microsoft Store), EA app, Ubisoft Connect, Battle.net, Rockstar Games Launcher, Amazon Games e Hydra Launcher, con avvio tramite il launcher originale.
 - **Icone di qualità da Steam**: le icone a bassa risoluzione vengono sostituite con l'icona ufficiale o la copertina del gioco.
 - **Anteprima del gioco**: tieni il mouse su un gioco per un secondo e dal bordo dello schermo compare una schermata con immagine di sfondo, copertina, sviluppatore, anno, generi, punteggio Metacritic e descrizione. I dati vengono dal catalogo del negozio del gioco: Steam, Microsoft Store (giochi Xbox), Epic Games Store e, come ultima risorsa, Wikipedia.
 - **Più monitor**: scegli su quale schermo mostrare la dock, oppure trascinala su un altro schermo.
 - **Scorrimento**: se le icone non entrano nel bordo dello schermo, la dock le fa scorrere con la rotella del mouse.
 - **Italiano e inglese**, selezionabili nella configurazione guidata e nel menu.
-- **Rinomina** e **cambia icona** di ogni elemento.
+- **Rinomina** e **cambia icona** di ogni elemento; **colore e trasparenza** della dock personalizzabili.
+- **Disinstallazione dalla dock** con lo strumento del negozio, il programma di disinstallazione o, se non c'è, spostando la cartella del gioco nel Cestino.
 - **Aggiornamenti automatici** dell'app: controllo giornaliero, download verificato con SHA-256 e installazione con un clic.
 - **Nuovi giochi aggiunti da soli** (opzionale): appena installi un gioco compare nella dock.
 - **Configurazione guidata** al primo avvio e **avvio automatico** con Windows.
@@ -87,8 +92,13 @@ Puoi saltarla in qualsiasi momento: verranno usate le impostazioni predefinite. 
 | Aggiungere un elemento | Trascinalo sulla dock (anche da Esplora file, menu Start o browser) |
 | Riordinare | Trascina l'icona nella nuova posizione |
 | Rimuovere | Trascina l'icona fuori dalla dock, oppure clic destro → **Rimuovi dalla Dock** |
-| Disinstallare un gioco | Clic destro → **Disinstalla…**: Steam usa la sua disinstallazione, Epic e Xbox aprono la pagina del gioco, gli altri (GOG, Hydra, programmi) avviano il loro programma di disinstallazione. Quando il gioco è stato rimosso l'icona sparisce da sola |
+| Disinstallare un gioco | Clic destro → **Disinstalla…**: Steam usa la sua disinstallazione, Epic e Xbox aprono la pagina del gioco, gli altri (GOG, Hydra, programmi) avviano il loro programma di disinstallazione e, se non ne hanno, la cartella del gioco va nel Cestino. Quando il gioco è stato rimosso l'icona sparisce da sola |
 | Creare gruppi | Clic destro su un'icona → **Aggiungi divisore a sinistra/destra** (o sopra/sotto) |
+| Creare una cartella | Clic destro su un'icona → **Sposta in cartella → Nuova cartella**; poi trascina altre icone sopra la cartella |
+| Tornare a un gioco aperto | Clic sull'icona col puntino: torna alla sua finestra |
+| Usare il controller | Xbox: **View + Menu** insieme, poi croce/levetta per scegliere, LB/RB per cambiare gruppo, A per aprire, B per uscire. PlayStation (DualSense, DualShock 4, USB o Bluetooth): **Create + Options**, L1/R1, ✕ per aprire, ○ per uscire |
+| Cercare con la tastiera | **Ctrl+Alt+G**, poi scrivi il nome; frecce o Tab per muoverti, Invio per aprire, Esc per uscire |
+| Cambiare aspetto | Clic destro → **Aspetto**: colore della dock, trasparenza, colore di puntini e indicatore |
 | Rinominare | Clic destro → **Rinomina…** (campo vuoto = nome originale) |
 | Cambiare icona | Clic destro → **Icona** |
 | Vedere copertina e informazioni | Tieni il mouse fermo su un gioco per un secondo |
@@ -219,6 +229,20 @@ dotnet build -c Release
 dotnet run --project tools\IconGen -- Assets
 ```
 
+### Pubblicare una nuova versione
+
+1. Aggiorna `<Version>` in `GameDock.csproj` e le note in `RELEASE_NOTES.md`.
+2. Crea e invia il tag con la stessa versione:
+
+   ```powershell
+   git tag v1.3.0
+   git push origin v1.3.0
+   ```
+
+GitHub Actions (`.github/workflows/release.yml`) compila installer, zip portatile e `SHA256SUMS.txt` e pubblica la release. Le installazioni esistenti la trovano col controllo degli aggiornamenti.
+
+Per firmare l'installer servono un certificato di firma del codice e due segreti del repository: `SIGNING_CERT` (file .pfx in base64) e `SIGNING_PASSWORD`. Se ci sono, la release viene firmata da sola; altrimenti esce senza firma.
+
 ## Struttura del progetto
 
 | File | Ruolo |
@@ -231,6 +255,9 @@ dotnet run --project tools\IconGen -- Assets
 | `UiKit.cs`, `Shared.cs` | Componenti grafici condivisi, client HTTP, lettura dei collegamenti |
 | `Loc.cs` | Lingua dell'interfaccia (italiano/inglese) |
 | `GameScanner.cs`, `GameScanDialog.cs` | Ricerca dei giochi per negozio e relativa finestra |
+| `GameLocator.cs`, `RunningGames.cs` | Cosa c'è dietro un'icona (negozio, eseguibile, cartella), giochi in esecuzione e avvisi dei negozi |
+| `Gamepad.cs` | Lettura del controller (XInput) |
+| `FolderStackWindow.cs` | Riquadro con il contenuto di una cartella |
 | `GameUninstaller.cs` | Disinstallazione dei giochi per negozio o tramite il programma registrato in Windows |
 | `LevelDbReader.cs` | Lettore LevelDB in sola lettura (libreria di Hydra) |
 | `OnlineIcons.cs`, `ExeIcons.cs`, `IconHelper.cs` | Estrazione delle icone, controllo della risoluzione, icone da Steam |
@@ -241,7 +268,7 @@ dotnet run --project tools\IconGen -- Assets
 
 ## Licenza
 
-GameDock è distribuito con licenza [MIT](LICENSE). Steam, Epic Games, GOG, Xbox e Hydra sono marchi dei rispettivi proprietari; GameDock non è affiliato a nessuno di loro.
+GameDock è distribuito con licenza [MIT](LICENSE). Steam, Epic Games, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar Games, Amazon Games e Hydra sono marchi dei rispettivi proprietari; GameDock non è affiliato a nessuno di loro.
 
 ---
 
@@ -254,7 +281,7 @@ GameDock è distribuito con licenza [MIT](LICENSE). Steam, Epic Games, GOG, Xbox
 - Place it on any screen edge, with magnification, bounce on launch and name labels.
 - Drag and drop games, apps, folders, files and browser links, with their original icons. Add dividers to group them.
 - Auto-hide with an edge indicator. Hides automatically while a fullscreen app is in front.
-- **Installed game scan** for Steam, Epic Games, GOG, Xbox (Game Pass) and Hydra Launcher. Games are launched through their own launcher.
+- **Installed game scan** for Steam, Epic Games, GOG, Xbox (Game Pass), EA app, Ubisoft Connect, Battle.net, Rockstar, Amazon Games and Hydra Launcher. Games are launched through their own launcher.
 - High-resolution icons from Steam (official icon or cover art) for games with low-res icons.
 - **Game preview**: hold the mouse over a game for a second to see a panel rising from the screen edge with artwork, cover, developer, year, genres, Metacritic score and description (from Steam, the Microsoft Store, the Epic Games Store or Wikipedia).
 - Multi-monitor support, mouse-wheel scrolling when the dock is longer than the screen.

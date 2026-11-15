@@ -33,20 +33,25 @@ public sealed class FoundGame
     };
 }
 
-/// <summary>Trova i giochi installati da Steam, Epic Games, GOG e Xbox (Microsoft Store / Game Pass).</summary>
+/// <summary>Trova i giochi installati da Steam, Epic Games, GOG, Xbox, EA app, Ubisoft Connect, Battle.net, Rockstar, Amazon Games e Hydra.</summary>
 public static class GameScanner
 {
-    public const string Steam = "Steam", Epic = "Epic", Gog = "GOG", Xbox = "Xbox", Hydra = "Hydra";
-    public static readonly string[] Stores = { Steam, Epic, Gog, Xbox, Hydra };
+    public const string Steam = "Steam", Epic = "Epic", Gog = "GOG", Xbox = "Xbox", Hydra = "Hydra",
+        Ea = "EA", Ubisoft = "Ubisoft", BattleNet = "Battle.net", Rockstar = "Rockstar", Amazon = "Amazon";
+    public static readonly string[] Stores = { Steam, Epic, Gog, Xbox, Ea, Ubisoft, BattleNet, Rockstar, Amazon, Hydra };
 
     public static List<FoundGame> ScanAll()
     {
         var games = new List<FoundGame>();
-        foreach (var scan in new Func<IEnumerable<FoundGame>>[] { ScanSteam, ScanEpic, ScanGog, ScanXbox, ScanHydra })
+        foreach (var scan in new Func<IEnumerable<FoundGame>>[] { ScanSteam, ScanEpic, ScanGog, ScanXbox, ScanRegistered, ScanUbisoft, ScanRockstar, ScanHydra })
         {
             try { games.AddRange(scan()); }
             catch (Exception ex) { App.Log($"Scansione giochi: {ex.Message}"); }
         }
+
+        // Lo stesso gioco può comparire due volte (es. nel registro e nel suo negozio): vale il primo trovato
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        games.RemoveAll(g => g.Store != Hydra && !dirs.Add(g.InstallDir.TrimEnd('\\')));
 
         // Hydra può puntare a giochi installati da Steam/Xbox: in quel caso vale il negozio originale
         var storeDirs = games.Where(g => g.Store != Hydra).Select(g => g.InstallDir.TrimEnd('\\') + "\\").ToList();
@@ -310,6 +315,101 @@ public static class GameScanner
             sb.Append(alphabet[index]);
         }
         return sb.ToString();
+    }
+
+    // ------------------------------------------------------------------ EA app, Battle.net, Amazon Games
+
+    /// <summary>
+    /// Questi launcher registrano ogni gioco tra le app installate di Windows, con un programma di
+    /// disinstallazione riconoscibile: EAInstaller, Blizzard Uninstaller, Amazon Game Remover.
+    /// </summary>
+    private static IEnumerable<FoundGame> ScanRegistered()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (hive, view) in new[] { (RegistryHive.LocalMachine, RegistryView.Registry32), (RegistryHive.LocalMachine, RegistryView.Registry64), (RegistryHive.CurrentUser, RegistryView.Default) })
+        {
+            using var root = RegistryKey.OpenBaseKey(hive, view).OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall");
+            if (root == null) continue;
+            foreach (var sub in root.GetSubKeyNames())
+            {
+                using var key = root.OpenSubKey(sub);
+                string name = key?.GetValue("DisplayName") as string ?? "";
+                string dir = (key?.GetValue("InstallLocation") as string ?? "").Trim('"', ' ');
+                string un = key?.GetValue("UninstallString") as string ?? "";
+                if (name.Length == 0 || dir.Length == 0 || !Directory.Exists(dir) || !seen.Add(dir.TrimEnd('\\'))) continue;
+
+                string? store = null, launch = null;
+                if (un.Contains("EAInstaller", StringComparison.OrdinalIgnoreCase)) store = Ea;
+                else if (un.Contains("Blizzard Uninstaller", StringComparison.OrdinalIgnoreCase))
+                {
+                    var uid = Regex.Match(un, @"--uid=([a-z0-9]+)", RegexOptions.IgnoreCase);
+                    if (!uid.Success || uid.Groups[1].Value.Equals("battle", StringComparison.OrdinalIgnoreCase)) continue;
+                    store = BattleNet;
+                    if (BattleNetCodes.TryGetValue(uid.Groups[1].Value, out var code)) launch = $"battlenet://{code}";
+                }
+                else if (un.Contains("Amazon Game Remover", StringComparison.OrdinalIgnoreCase))
+                {
+                    var id = Regex.Match(un, @"-p\s+""?([^""\s]+)");
+                    if (!id.Success) continue;
+                    store = Amazon;
+                    launch = $"amazon-games://play/{id.Groups[1].Value}";
+                }
+                if (store == null) continue;
+
+                yield return new FoundGame { Store = store, Name = name, InstallDir = dir, Exe = FindMainExe(dir, name), Launch = launch };
+            }
+        }
+    }
+
+    /// <summary>Codici con cui Battle.net avvia i suoi giochi (battlenet://codice), dall'identificativo di installazione.</summary>
+    private static readonly Dictionary<string, string> BattleNetCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["diablo3"] = "D3", ["fenris"] = "Fen", ["wow"] = "WoW", ["wow_classic"] = "WoWC", ["prometheus"] = "Pro",
+        ["hs_beta"] = "WTCG", ["heroes"] = "Hero", ["s2"] = "S2", ["s1"] = "S1", ["w3"] = "W3", ["osi"] = "OSI",
+        ["odin"] = "ODIN", ["viper"] = "VIPR", ["lazarus"] = "LAZR", ["zeus"] = "ZEUS", ["fore"] = "FORE", ["auks"] = "AUKS",
+        ["anbs"] = "ANBS", ["rtro"] = "RTRO", ["wlby"] = "WLBY", ["gryphon"] = "GRY"
+    };
+
+    // ------------------------------------------------------------------ Ubisoft Connect
+
+    private static IEnumerable<FoundGame> ScanUbisoft()
+    {
+        using var installs = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs");
+        if (installs == null) yield break;
+        foreach (var id in installs.GetSubKeyNames())
+        {
+            using var key = installs.OpenSubKey(id);
+            string dir = (key?.GetValue("InstallDir") as string ?? "").Replace('/', '\\').TrimEnd('\\');
+            if (dir.Length == 0 || !Directory.Exists(dir)) continue;
+            // Il nome è nella voce "Uplay Install <id>" delle app installate
+            string name = Registry.GetValue($@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Uplay Install {id}",
+                              "DisplayName", null) as string ?? Path.GetFileName(dir);
+            yield return new FoundGame
+            {
+                Store = Ubisoft,
+                Name = name,
+                InstallDir = dir,
+                Exe = FindMainExe(dir, name),
+                Launch = $"uplay://launch/{id}/0"
+            };
+        }
+    }
+
+    // ------------------------------------------------------------------ Rockstar Games Launcher
+
+    private static IEnumerable<FoundGame> ScanRockstar()
+    {
+        using var root = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Rockstar Games");
+        if (root == null) yield break;
+        foreach (var title in root.GetSubKeyNames())
+        {
+            if (title is "Launcher" or "Rockstar Games Social Club") continue;
+            using var key = root.OpenSubKey(title);
+            // Solo i giochi installati col launcher di Rockstar (quelli di Steam/Epic hanno InstallFolderSteam/Epic)
+            string dir = (key?.GetValue("InstallFolder") as string ?? "").TrimEnd('\\');
+            if (dir.Length == 0 || !Directory.Exists(dir)) continue;
+            yield return new FoundGame { Store = Rockstar, Name = title, InstallDir = dir, Exe = FindMainExe(dir, title) };
+        }
     }
 
     // ------------------------------------------------------------------ Hydra Launcher
