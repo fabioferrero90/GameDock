@@ -131,6 +131,17 @@ public partial class MainWindow : Window
         if (!_config.OnboardingCompleted)
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowOnboarding);
 
+        // Primo avvio di una nuova versione: le novità (non dopo una nuova installazione, che ha la configurazione guidata)
+        string version = Updater.Current.ToString();
+        if (_config.LastRunVersion != version)
+        {
+            bool updated = _config.OnboardingCompleted;
+            _config.LastRunVersion = version;
+            Save();
+            if (updated && WhatsNewDialog.Notes(Updater.Current) != null)
+                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowWhatsNew);
+        }
+
         // Lavori in background (aggiornamenti, nuovi giochi): primo controllo dopo 15 s, poi ogni minuto
         _backgroundTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
         _backgroundTimer.Tick += OnBackgroundTick;
@@ -1756,6 +1767,14 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ShowWhatsNew()
+    {
+        var dialog = new WhatsNewDialog();
+        _openMenus++;
+        try { dialog.ShowDialog(); }
+        finally { _openMenus = Math.Max(0, _openMenus - 1); }
+    }
+
     private void ShowInfo(string text)
     {
         _openMenus++;
@@ -2335,6 +2354,7 @@ public partial class MainWindow : Window
         menu.Items.Add(language);
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Loc.Tr("Cerca aggiornamenti…", "Check for updates…"), () => _ = CheckUpdatesAsync(manual: true)));
+        menu.Items.Add(Item(Loc.Tr("Novità di questa versione…", "What's new in this version…"), ShowWhatsNew));
         menu.Items.Add(Item(Loc.Tr("Controlla aggiornamenti automaticamente", "Check for updates automatically"), () =>
         {
             _config.CheckForUpdates = !_config.CheckForUpdates; Save();

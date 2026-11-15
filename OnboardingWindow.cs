@@ -55,8 +55,8 @@ internal sealed class OnboardingWindow : Window
         _page.Width = 560;
         _page.Height = 470;
 
-        _back = new Button { Content = "Indietro", Style = UiKit.ButtonStyle("#FF3A3A40"), Margin = new Thickness(0, 0, 8, 0) };
-        _next = new Button { Content = "Avanti", Style = UiKit.ButtonStyle("#FF0A84FF"), IsDefault = true };
+        _back = new Button { Content = Loc.Tr("Indietro", "Back"), Style = UiKit.ButtonStyle("#FF3A3A40"), Margin = new Thickness(0, 0, 8, 0) };
+        _next = new Button { Content = Loc.Tr("Avanti", "Next"), Style = UiKit.ButtonStyle("#FF0A84FF"), IsDefault = true };
         _back.Click += (_, _) => Go(_index - 1);
         _next.Click += (_, _) =>
         {
@@ -318,10 +318,12 @@ internal sealed class OnboardingWindow : Window
         foreach (var (title, text) in new[]
                  {
                      (Loc.Tr("Aggiungi", "Add"), Loc.Tr("Trascina sulla dock giochi, programmi, cartelle o link dal browser.", "Drag games, apps, folders or browser links onto the dock.")),
-                     (Loc.Tr("Organizza", "Organize"), Loc.Tr("Trascina le icone per riordinarle; clic destro → Aggiungi divisore per creare gruppi.", "Drag icons to reorder them; right-click → Add divider to create groups.")),
+                     (Loc.Tr("Organizza", "Organize"), Loc.Tr("Trascina le icone per riordinarle; clic destro per aggiungere divisori o spostarle in una cartella.", "Drag icons to reorder them; right-click to add dividers or move them into a folder.")),
                      (Loc.Tr("Rimuovi", "Remove"), Loc.Tr("Trascina un'icona fuori dalla dock e rilascia: sparisce in una nuvoletta.", "Drag an icon out of the dock and release: it vanishes in a puff.")),
                      (Loc.Tr("Personalizza", "Customize"), Loc.Tr("Clic destro su un gioco per rinominarlo o cambiarne l'icona (anche da Steam).", "Right-click a game to rename it or change its icon (also from Steam).")),
-                     (Loc.Tr("Anteprima", "Preview"), Loc.Tr("Tieni il mouse su un gioco per un secondo: compaiono copertina e informazioni.", "Hold the mouse over a game for a second: its cover and details appear.")),
+                     (Loc.Tr("Anteprima", "Preview"), Loc.Tr("Tieni il mouse su un gioco per un secondo: compaiono copertina, informazioni e tempo di gioco.", "Hold the mouse over a game for a second: its cover, details and playtime appear.")),
+                     (Loc.Tr("Controller", "Controller"), Loc.Tr("View + Menu (Xbox) o Create + Options (PlayStation) richiamano la dock; croce per scegliere, A / ✕ per giocare.", "View + Menu (Xbox) or Create + Options (PlayStation) bring up the dock; D-pad to choose, A / ✕ to play.")),
+                     (Loc.Tr("Cerca", "Search"), Loc.Tr("Premi Ctrl+Alt+G e scrivi il nome di un gioco, poi Invio.", "Press Ctrl+Alt+G and type a game's name, then Enter.")),
                      (Loc.Tr("Richiama", "Reveal"), AutoHide
                          ? Loc.Tr("Porta il mouse sul bordo dello schermo, vicino all'indicatore, per far comparire la dock.", "Move the mouse to the screen edge, near the indicator, to bring up the dock.")
                          : Loc.Tr("La dock resta sempre visibile sul bordo che hai scelto.", "The dock stays visible on the edge you chose."))

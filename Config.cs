@@ -94,6 +94,7 @@ public class DockConfig
     public bool CheckForUpdates { get; set; } = true;
     public string? SkippedVersion { get; set; }
     public DateTime? LastUpdateCheck { get; set; }
+    public string? LastRunVersion { get; set; }        // per mostrare le novità una volta dopo un aggiornamento
 
     // Aggiunta automatica dei giochi appena installati (attivabile)
     public bool AutoAddGames { get; set; }

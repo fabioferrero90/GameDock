@@ -133,10 +133,11 @@ internal sealed class UpdateDialog : Window
     }
 
     /// <summary>Note di rilascio in Markdown → testo semplice.</summary>
-    private static string CleanNotes(string markdown)
+    internal static string CleanNotes(string markdown)
     {
         string text = Regex.Replace(markdown, @"^#+\s*", "", RegexOptions.Multiline);
         text = Regex.Replace(text, @"\*\*|__|`", "");
+        text = Regex.Replace(text, @"(?<![\w*])\*([^*\n]+)\*(?![\w*])", "$1"); // corsivo
         text = Regex.Replace(text, @"^\s*[-*]\s+", "•  ", RegexOptions.Multiline);
         text = Regex.Replace(text, @"\[([^\]]+)\]\([^)]+\)", "$1");
         text = Regex.Replace(text, @"^-{3,}\s*$", "", RegexOptions.Multiline);
