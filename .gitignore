@@ -1,0 +1,9 @@
+# Build
+bin/
+obj/
+dist/
+*.user
+.vs/
+
+# File di diagnostica locali
+diag*.txt

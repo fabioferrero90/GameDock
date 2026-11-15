@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>GameDock</AssemblyName>
+    <RootNamespace>GameDock</RootNamespace>
+    <LangVersion>latest</LangVersion>
+
+    <Version>1.0.0</Version>
+    <Product>GameDock</Product>
+    <Description>Dock in stile macOS per Windows, pensata per i giochi</Description>
+    <Authors>Fabio Ferrero</Authors>
+    <Copyright>© 2026 Fabio Ferrero</Copyright>
+    <ApplicationIcon>Assets\GameDock.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Strumenti e installer hanno i loro progetti: non vanno compilati dentro l'app -->
+    <Compile Remove="tools\**" />
+    <None Remove="tools\**" />
+    <Compile Remove="installer\**" />
+    <None Remove="installer\**" />
+    <Compile Remove="dist\**" />
+    <None Remove="dist\**" />
+    <Resource Include="Assets\GameDock.ico" />
+  </ItemGroup>
+
+</Project>

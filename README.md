@@ -1,0 +1,225 @@
+<p align="center">
+  <img src="Assets/GameDock-256.png" width="128" alt="Icona di GameDock">
+</p>
+
+<h1 align="center">GameDock</h1>
+
+<p align="center">
+  Una dock in stile macOS per Windows, pensata per i giochi.<br>
+  Trova da sola i giochi installati con Steam, Epic Games, GOG, Xbox e Hydra e li avvia con un clic.
+</p>
+
+<p align="center">
+  <a href="https://github.com/fabioferrero90/GameDock/releases/latest"><b>⬇ Scarica l'ultima versione</b></a>
+  &nbsp;·&nbsp; Windows 10/11 (64 bit) &nbsp;·&nbsp; <a href="#english">English</a>
+</p>
+
+---
+
+## Indice
+
+- [Funzionalità](#funzionalità)
+- [Installazione](#installazione)
+- [Primo avvio](#primo-avvio)
+- [Come si usa](#come-si-usa)
+- [Ricerca dei giochi installati](#ricerca-dei-giochi-installati)
+- [Icone](#icone)
+- [Impostazioni](#impostazioni)
+- [Dove vengono salvati i dati](#dove-vengono-salvati-i-dati)
+- [Disinstallazione](#disinstallazione)
+- [Domande frequenti](#domande-frequenti)
+- [Compilare dal codice sorgente](#compilare-dal-codice-sorgente)
+- [Struttura del progetto](#struttura-del-progetto)
+
+## Funzionalità
+
+- **Dock in stile macOS** con mensola traslucida, ingrandimento delle icone al passaggio del mouse, rimbalzo all'avvio e nome del gioco al passaggio.
+- **Su qualsiasi lato dello schermo**: in basso, in alto, a sinistra o a destra. Si sposta trascinandola.
+- **Trascina e rilascia**: giochi, programmi, collegamenti, cartelle, file e link dal browser, con la loro icona originale fino a 256 px.
+- **Divisori** per organizzare le icone in gruppi.
+- **Nascondi automaticamente**: la dock esce dallo schermo quando non serve e un indicatore sul bordo mostra dove richiamarla.
+- **Si nasconde con le app a schermo intero** (giochi, video, browser in F11). Le finestre semplicemente ingrandite non la nascondono.
+- **Ricerca dei giochi installati** su Steam, Epic Games, GOG, Xbox (Game Pass / Microsoft Store) e Hydra Launcher, con avvio tramite il launcher originale.
+- **Icone di qualità da Steam**: le icone a bassa risoluzione vengono sostituite con l'icona ufficiale o la copertina del gioco.
+- **Rinomina** e **cambia icona** di ogni elemento.
+- **Configurazione guidata** al primo avvio e **avvio automatico** con Windows.
+- Nessun account, nessuna telemetria. Usa internet solo per scaricare le icone da Steam.
+
+## Installazione
+
+1. Scarica **`GameDock-Setup-x.y.z.exe`** dalla pagina delle [release](https://github.com/fabioferrero90/GameDock/releases/latest).
+2. Avvialo e segui la procedura. Non servono permessi di amministratore: GameDock viene installato solo per il tuo utente in `%LocalAppData%\Programs\GameDock`.
+3. Alla fine GameDock parte e apre la [configurazione guidata](#primo-avvio).
+
+> **Windows SmartScreen** potrebbe mostrare l'avviso "Windows ha protetto il PC", perché l'installer non è firmato digitalmente. Clicca su **Ulteriori informazioni → Esegui comunque**. Se vuoi, puoi confrontare l'impronta del file con `SHA256SUMS.txt` allegato alla release.
+
+**Versione portatile:** in alternativa scarica `GameDock-x.y.z-portable.zip`, estrai `GameDock.exe` dove preferisci e avvialo. Non richiede installazione.
+
+L'eseguibile include già il runtime .NET, quindi non serve installare altro.
+
+## Primo avvio
+
+Al primo avvio si apre una breve configurazione guidata:
+
+| | |
+|---|---|
+| ![Benvenuto](docs/images/onboarding-welcome.png) | ![Posizione](docs/images/onboarding-position.png) |
+| ![Comportamento](docs/images/onboarding-behaviour.png) | ![Suggerimenti](docs/images/onboarding-tips.png) |
+
+1. **Posizione e dimensione** della dock.
+2. **Giochi**: scansione dei giochi installati e scelta di quelli da aggiungere.
+3. **Comportamento**: nascondi automaticamente, nascondi con app a schermo intero, ingrandimento, avvio con Windows.
+4. **Suggerimenti** per iniziare.
+
+Puoi saltarla in qualsiasi momento: verranno usate le impostazioni predefinite. Per rivederla: clic destro sulla dock → **Configurazione guidata…**
+
+## Come si usa
+
+| Azione | Come |
+|---|---|
+| Avviare un gioco o un programma | Clic sull'icona |
+| Aggiungere un elemento | Trascinalo sulla dock (anche da Esplora file, menu Start o browser) |
+| Riordinare | Trascina l'icona nella nuova posizione |
+| Rimuovere | Trascina l'icona fuori dalla dock, oppure clic destro → **Rimuovi dalla Dock** |
+| Creare gruppi | Clic destro su un'icona → **Aggiungi divisore a sinistra/destra** (o sopra/sotto) |
+| Rinominare | Clic destro → **Rinomina…** (campo vuoto = nome originale) |
+| Cambiare icona | Clic destro → **Icona** |
+| Spostare la dock su un altro lato | Trascina lo sfondo della dock verso il lato desiderato, oppure clic destro → **Posizione sullo schermo** |
+| Richiamare la dock nascosta | Porta il mouse sul bordo dello schermo, vicino all'indicatore luminoso |
+| Avviare come amministratore | Clic destro → **Esegui come amministratore** (per eseguibili e collegamenti) |
+| Aprire la cartella | Clic destro → **Mostra in Esplora file** |
+
+Dal menu del clic destro puoi anche cambiare **dimensione delle icone** (piccole, medie, grandi, molto grandi) e uscire da GameDock.
+
+## Ricerca dei giochi installati
+
+Clic destro sulla dock → **Cerca giochi installati…**
+
+| Negozio | Dove legge i giochi | Come li avvia |
+|---|---|---|
+| **Steam** | `steamapps\appmanifest_*.acf` di tutte le librerie | `steam://rungameid/<id>` |
+| **Epic Games** | Manifest del launcher in `ProgramData\Epic` | URI del launcher Epic |
+| **GOG** | Registro di Windows (`GOG.com\Games`) | Eseguibile del gioco (senza DRM) |
+| **Xbox / Game Pass** | Cartelle `XboxGames` indicate da `.GamingRoot` e `MicrosoftGame.config` | `shell:AppsFolder\<app>` |
+| **Hydra Launcher** | Libreria di Hydra (database LevelDB, letto in sola lettura) | `hydralauncher://run?...` |
+
+- I giochi già presenti nella dock vengono riconosciuti, anche se li avevi aggiunti trascinando l'eseguibile o un collegamento.
+- Un gioco presente sia in Hydra sia in Steam/Xbox compare una volta sola, sotto il negozio originale.
+- Componenti che non sono giochi (Proton, Steamworks Redistributables, DSX, Wallpaper Engine…) vengono esclusi.
+- Opzione **Separa i negozi con divisori** per raggruppare automaticamente i giochi.
+
+Avviandoli tramite il loro launcher, ore di gioco, obiettivi, salvataggi nel cloud e aggiornamenti continuano a funzionare.
+
+## Icone
+
+GameDock usa l'icona originale di ogni file, fino a 256 px. Quando un gioco ha solo un'icona piccola, può prenderne una migliore da Steam:
+
+- **Automaticamente** quando aggiungi giochi dalla ricerca (e già nella finestra di ricerca).
+- Con clic destro sulla dock → **Migliora icone a bassa risoluzione**, su tutti gli elementi.
+- Per un singolo elemento con clic destro → **Icona**:
+  - **Icona ufficiale da Steam**
+  - **Copertina da Steam** (ritagliata a quadrato)
+  - **Scegli immagine…** (PNG, JPG, ICO o un eseguibile)
+  - **Ripristina icona originale**
+
+Il gioco viene trovato su Steam tramite il comando di avvio, i collegamenti di Hydra o una ricerca per nome (solo corrispondenze quasi esatte). Le immagini scaricate restano in `Documenti\GameDock\Icons` e funzionano anche offline.
+
+## Impostazioni
+
+Tutte dal clic destro sulla dock:
+
+| Impostazione | Predefinita | Descrizione |
+|---|---|---|
+| Posizione sullo schermo | In basso | Lato su cui si trova la dock |
+| Dimensione icone | Medie | 40, 52, 64 o 80 px |
+| Ingrandimento al passaggio | Attivo | Le icone sotto il mouse si ingrandiscono |
+| Nascondi automaticamente | Attivo | La dock esce dallo schermo quando non la usi |
+| Nascondi con app a schermo intero | Attivo | Sparisce durante giochi e video a schermo intero |
+| Avvia con Windows | Attivo | Parte all'accesso a Windows |
+
+## Dove vengono salvati i dati
+
+| Percorso | Contenuto |
+|---|---|
+| `%LocalAppData%\Programs\GameDock` | Programma |
+| `Documenti\GameDock\config.json` | Elementi della dock e impostazioni (con copia di riserva `config.json.bak`) |
+| `Documenti\GameDock\Icons` | Icone e copertine scaricate da Steam |
+| `Documenti\GameDock\Links` | Collegamenti `.url` creati trascinando link dal browser |
+| `Documenti\GameDock\gamedock.log` | Registro di avvii, chiusure ed errori |
+
+Le impostazioni vengono salvate in modo atomico a ogni modifica, quindi una chiusura improvvisa non le rovina. Restano in Documenti anche dopo un aggiornamento.
+
+## Disinstallazione
+
+**Impostazioni di Windows → App → App installate → GameDock → Disinstalla.**
+
+Il disinstallatore chiude GameDock, rimuove l'avvio automatico e chiede se vuoi eliminare anche le impostazioni in `Documenti\GameDock`.
+
+## Domande frequenti
+
+**La dock non si vede.**
+Probabilmente è nascosta: porta il mouse sul bordo dello schermo, vicino all'indicatore. Se c'è un'app a schermo intero in primo piano resta nascosta finché non passi a un'altra finestra. Se non è proprio in esecuzione, avviala dal menu Start. Il motivo di eventuali chiusure è annotato in `Documenti\GameDock\gamedock.log`.
+
+**Un gioco non viene trovato dalla ricerca.**
+Per Steam ed Epic il gioco deve risultare completamente installato nel launcher. Per Hydra deve avere un eseguibile impostato nella sua libreria. In ogni caso puoi sempre trascinare l'eseguibile o un collegamento sulla dock.
+
+**L'icona di un gioco è sgranata.**
+Clic destro sul gioco → **Icona → Icona ufficiale da Steam** oppure **Copertina da Steam**.
+
+**La dock copre la barra delle applicazioni?**
+No: si posiziona all'interno dell'area di lavoro dello schermo principale, sopra la barra delle applicazioni.
+
+**Funziona con più monitor?**
+La dock vive sullo schermo principale. Un'app a schermo intero su un altro monitor non la nasconde.
+
+## Compilare dal codice sorgente
+
+Requisiti: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) e, per l'installer, [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
+
+```powershell
+# Compilare ed eseguire
+dotnet build -c Release
+.\bin\Release\net8.0-windows\GameDock.exe
+
+# Creare la release in .\dist (installer, zip portatile, SHA256SUMS.txt)
+.\build-release.ps1
+
+# Compilare la release e installarla/aggiornarla su questo PC
+.\install.ps1
+
+# Rigenerare l'icona in .\Assets
+dotnet run --project tools\IconGen -- Assets
+```
+
+## Struttura del progetto
+
+| File | Ruolo |
+|---|---|
+| `MainWindow.xaml(.cs)` | La dock: layout, ingrandimento, nascondi automatico, trascinamento, menu |
+| `OnboardingWindow.cs` | Configurazione guidata del primo avvio |
+| `GameScanner.cs`, `GameScanDialog.cs` | Ricerca dei giochi per negozio e relativa finestra |
+| `LevelDbReader.cs` | Lettore LevelDB in sola lettura (libreria di Hydra) |
+| `OnlineIcons.cs`, `ExeIcons.cs`, `IconHelper.cs` | Estrazione delle icone, controllo della risoluzione, icone da Steam |
+| `Config.cs` | Modello dati, salvataggio, migrazione, avvio automatico |
+| `RenameDialog.cs`, `PoofEffect.cs`, `LinkShortcuts.cs` | Rinomina, animazione di rimozione, link dal browser |
+| `installer\GameDock.iss` | Script dell'installer (Inno Setup) |
+| `tools\IconGen` | Generatore dell'icona dell'app |
+
+---
+
+<a id="english"></a>
+
+## English
+
+**GameDock** is a macOS-style dock for Windows 10/11, built for games.
+
+- Place it on any screen edge, with magnification, bounce on launch and name labels.
+- Drag and drop games, apps, folders, files and browser links, with their original icons. Add dividers to group them.
+- Auto-hide with an edge indicator. Hides automatically while a fullscreen app is in front.
+- **Installed game scan** for Steam, Epic Games, GOG, Xbox (Game Pass) and Hydra Launcher. Games are launched through their own launcher.
+- High-resolution icons from Steam (official icon or cover art) for games with low-res icons.
+- First-run setup wizard, start with Windows, no account, no telemetry.
+
+**Install:** download `GameDock-Setup-x.y.z.exe` from the [latest release](https://github.com/fabioferrero90/GameDock/releases/latest). It installs per user and doesn't need admin rights. If SmartScreen warns about an unsigned app, choose *More info → Run anyway*. A portable `.zip` is also available.
+
+The interface is currently in Italian.
