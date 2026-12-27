@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.0
+
+### Add games to Steam
+- Right-click the dock and choose **Add games to Steam…**. Pick a profile by nickname and account ID, then select the games you want. GameDock skips recognized Steam games and duplicate shortcuts.
+- New shortcuts include available icons, covers and banners. GameDock backs up the existing shortcuts file and restarts Steam automatically. Finish games and cloud sync before importing.
+
+### Choose artwork for a game
+- Right-click a game and choose **Improve game…**. Search by title or Steam AppID, pick the right edition and preview the images. Apply the cover, the icon or both without changing how the game launches.
+- GameDock now finds localized covers and icons at Steam’s newer image addresses.
+
+### Hydra Neo
+- GameDock scans the Hydra Neo library and reuses icons from classic Hydra when needed. Classic Hydra remains supported.
+
 ## 1.3.0
 
 ### New

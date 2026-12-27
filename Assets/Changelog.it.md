@@ -1,5 +1,18 @@
 # Novità
 
+## 1.4.0
+
+### Aggiungi giochi a Steam
+- Fai clic destro sulla dock e scegli **Aggiungi giochi a Steam…**. Scegli il profilo tramite nickname e ID, poi seleziona i giochi. GameDock esclude i titoli Steam riconosciuti e i collegamenti duplicati.
+- I nuovi collegamenti includono icone, copertine e banner disponibili. GameDock salva una copia del file dei collegamenti esistenti e riavvia Steam automaticamente. Prima di procedere, termina le partite e le sincronizzazioni cloud.
+
+### Scegli le immagini di un gioco
+- Fai clic destro su un gioco e scegli **Migliora gioco…**. Cerca per titolo o AppID Steam, scegli l’edizione e controlla le anteprime. Puoi cambiare la copertina, l’icona o entrambe senza modificare il comando di avvio.
+- GameDock trova anche le copertine in italiano e le icone pubblicate ai nuovi indirizzi di Steam.
+
+### Hydra Neo
+- GameDock legge la libreria di Hydra Neo e recupera le icone di Hydra classico quando servono. La versione classica resta supportata.
+
 ## 1.3.0
 
 ### Nuove funzioni

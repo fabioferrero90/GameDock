@@ -10,7 +10,7 @@
     <RootNamespace>GameDock</RootNamespace>
     <LangVersion>latest</LangVersion>
 
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <Product>GameDock</Product>
     <Description>A macOS-style dock for Windows, built for games</Description>
     <Authors>Fabio Ferrero</Authors>
