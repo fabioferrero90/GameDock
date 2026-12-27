@@ -24,6 +24,7 @@ public class DockItem
     public string? Icon { get; set; }          // immagine o file da cui prendere l'icona, al posto di Path
     public string? Store { get; set; }         // Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon, Hydra
     public string? OriginalName { get; set; }  // nome da ripristinare con "Rinomina"
+    public string? CustomCover { get; set; }
     public string? DefaultIcon { get; set; }   // icona da ripristinare con "Ripristina icona originale"
 
     // Tempo di gioco misurato da GameDock mentre l'elemento è in esecuzione

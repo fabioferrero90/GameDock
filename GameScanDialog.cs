@@ -65,7 +65,7 @@ internal sealed class GameScanDialog : Window
         };
         _status = new TextBlock
         {
-            Text = Loc.Tr("Ricerca in Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon e Hydra…", "Searching Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon and Hydra…"),
+            Text = Loc.Tr("Ricerca in Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon e Hydra Neo…", "Searching Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net, Rockstar, Amazon and Hydra Neo…"),
             FontSize = 12.5,
             Foreground = UiKit.Brush("#99FFFFFF"),
             Margin = new Thickness(0, 4, 0, 12)

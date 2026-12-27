@@ -84,24 +84,49 @@ private static async Task<string?> SearchStoreAsync(string name)
 
     // ------------------------------------------------------------------ download
 
+    private static readonly System.Collections.Generic.Dictionary<string, Task<JsonElement>> Metadata = new();
+
+    internal static Task<JsonElement> SteamMetadataAsync(string appId)
+    {
+        lock (Metadata)
+        {
+            if (!Metadata.TryGetValue(appId, out var task) || task.IsFaulted || task.IsCanceled)
+                Metadata[appId] = task = FetchAsync();
+            return task;
+        }
+
+        async Task<JsonElement> FetchAsync()
+        {
+            using var doc = JsonDocument.Parse(await Http.GetStringAsync($"https://api.steamcmd.net/v1/info/{appId}"));
+            return doc.RootElement.GetProperty("data").GetProperty(appId).GetProperty("common").Clone();
+        }
+    }
+
     /// <summary>Icona ufficiale del client Steam; null se non esiste o è più piccola di <paramref name="minSize"/>.</summary>
     public static async Task<string?> DownloadClientIconAsync(string appId, int minSize = MinGoodSize)
     {
         string path = Path.Combine(Folder, $"steam-{appId}-icon.ico");
-        if (File.Exists(path) && IcoMaxSize(File.ReadAllBytes(path)) >= minSize) return path;
+        if (File.Exists(path) && IcoMaxSize(File.ReadAllBytes(path)) >= Math.Max(1, minSize)) return path;
         try
         {
-            using var doc = JsonDocument.Parse(await Http.GetStringAsync($"https://api.steamcmd.net/v1/info/{appId}"));
-            var common = doc.RootElement.GetProperty("data").GetProperty(appId).GetProperty("common");
+            var common = await SteamMetadataAsync(appId);
             if (!common.TryGetProperty("clienticon", out var hashEl) || hashEl.GetString() is not { Length: > 0 } hash) return null;
-
-            byte[] ico = await Http.GetByteArrayAsync(
-                $"https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{appId}/{hash}.ico");
-            if (IcoMaxSize(ico) < minSize) return null;
-
-            Directory.CreateDirectory(Folder);
-            await File.WriteAllBytesAsync(path, ico);
-            return path;
+            foreach (var host in new[] { "shared.akamai", "shared.fastly", "cdn.cloudflare" })
+            {
+                string prefix = host == "cdn.cloudflare" ? "steamcommunity/public" : "community_assets";
+                try
+                {
+                    byte[] ico = await Http.GetByteArrayAsync(
+                        $"https://{host}.steamstatic.com/{prefix}/images/apps/{appId}/{hash}.ico");
+                    if (IcoMaxSize(ico) < Math.Max(1, minSize)) continue;
+                    Directory.CreateDirectory(Folder);
+                    await File.WriteAllBytesAsync(path, ico);
+                    return path;
+                }
+                catch (HttpRequestException) { }
+                catch (TaskCanceledException) { }
+            }
+            return null;
         }
         catch { return null; }
     }

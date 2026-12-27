@@ -2223,7 +2223,19 @@ public partial class MainWindow : Window
             if (string.IsNullOrEmpty(c.Item.Launch) && ext is ".exe" or ".lnk" or ".bat" or ".cmd" or ".msc")
                 menu.Items.Add(Item(Loc.Tr("Esegui come amministratore", "Run as administrator"), () => Launch(c, true)));
             menu.Items.Add(Item(Loc.Tr("Rinomina…", "Rename…"), () => Rename(c)));
+            menu.Items.Add(Item(Loc.Tr("Migliora gioco…", "Improve game…"), () =>
+            {
+                if (new ImproveGameDialog(c.Item) { Owner = this }.ShowDialog() != true) return;
+                Save();
+                RebuildCells();
+            }));
             var iconMenu = new MenuItem { Header = Loc.Tr("Icona", "Icon") };
+            if (c.Item.CustomCover != null)
+                iconMenu.Items.Add(Item(Loc.Tr("Ripristina copertina automatica", "Restore automatic cover"), () =>
+                {
+                    c.Item.CustomCover = null;
+                    Save();
+                }));
             iconMenu.Items.Add(Item(Loc.Tr("Icona ufficiale da Steam", "Official icon from Steam"),() => _ = SetOnlineIconAsync(c.Item, cover: false)));
             iconMenu.Items.Add(Item(Loc.Tr("Copertina da Steam", "Cover from Steam"),() => _ = SetOnlineIconAsync(c.Item, cover: true)));
             iconMenu.Items.Add(Item(Loc.Tr("Scegli immagine…", "Choose image…"),() => ChooseIconFile(c.Item)));
@@ -2275,6 +2287,7 @@ public partial class MainWindow : Window
             menu.Items.Add(new Separator());
         }
 
+        menu.Items.Add(Item(Loc.Tr("Aggiungi giochi a Steam…", "Add games to Steam…"), () => new SteamDialog(_config.AllApps) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Loc.Tr("Cerca giochi installati…", "Find installed games…"), ScanGames));
         menu.Items.Add(Item(Loc.Tr("Configurazione guidata…", "Setup wizard…"), ShowOnboarding));
         menu.Items.Add(Item(Loc.Tr("Migliora icone a bassa risoluzione", "Improve low-resolution icons"),() => _ = ImproveIconsAsync(_config.AllApps.ToList(), report: true)));

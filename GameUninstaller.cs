@@ -156,7 +156,7 @@ internal static class GameUninstaller
 
     /// <summary>Launcher e negozi: non vanno mai disinstallati al posto di un gioco.</summary>
     private static readonly Regex Launchers = new(
-        @"^(Steam|Epic Games Launcher|GOG GALAXY|Hydra|Hydra Launcher|Xbox|EA app|EA Desktop|Origin|Ubisoft Connect|Battle\.net|" +
+        @"^(Steam|Epic Games Launcher|GOG GALAXY|Hydra|Hydra Launcher|Hydra Neo|Xbox|EA app|EA Desktop|Origin|Ubisoft Connect|Battle\.net|" +
         @"Rockstar Games Launcher|Amazon Games|itch|Playnite|Heroic.*|GameDock)$", RegexOptions.IgnoreCase);
 
     /// <summary>Voce di "App installate" la cui cartella contiene l'elemento (la più specifica).</summary>

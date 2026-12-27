@@ -415,12 +415,16 @@ public static class GameScanner
     // ------------------------------------------------------------------ Hydra Launcher
 
     /// <summary>
-    /// Hydra salva la libreria in un database LevelDB (%AppData%\hydralauncher\hydra-db): ogni gioco è
+    /// Hydra Neo e Hydra classico salvano la libreria in LevelDB: ogni gioco è
     /// sotto la chiave "!games!&lt;negozio&gt;:&lt;id&gt;" con titolo ed eseguibile scelto dall'utente.
     /// </summary>
     public static IEnumerable<FoundGame> ScanHydra()
     {
-        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "hydralauncher");
+        string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string legacy = Path.Combine(roaming, "hydralauncher");
+        string neo = Path.Combine(roaming, "hydralauncher-native");
+        // Non unire le due librerie: il vecchio database conserva anche giochi rimossi dopo la migrazione.
+        string root = File.Exists(Path.Combine(neo, "hydra-db", "CURRENT")) ? neo : legacy;
         string db = Path.Combine(root, "hydra-db");
         if (!Directory.Exists(db)) yield break;
 
@@ -454,10 +458,15 @@ public static class GameScanner
                     : titles.GetValueOrDefault(id) ?? Path.GetFileNameWithoutExtension(exe);
 
                 // Icona generata da Hydra per i suoi collegamenti, se esiste
-                string assets = Path.Combine(root, "Assets", $"{shop}-{objectId}");
-                string? icon = Directory.Exists(assets)
-                    ? Directory.EnumerateFiles(assets, "icon*.ico").OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault()
-                    : null;
+                string? icon = null;
+                foreach (string folder in new[] { root, legacy }.Distinct())
+                {
+                    string assets = Path.Combine(folder, "Assets", $"{shop}-{objectId}");
+                    if (!Directory.Exists(assets)) continue;
+                    icon = Directory.EnumerateFiles(assets, "icon*.ico")
+                        .OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault();
+                    if (icon != null) break;
+                }
 
                 game = new FoundGame
                 {

@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 namespace GameDock;
 
 /// <summary>Informazioni mostrate nell'anteprima di un gioco.</summary>
-public sealed class GameInfo
+public sealed record GameInfo
 {
     public string Source { get; init; } = "";  // Steam, Microsoft Store, Epic Games, Wikipedia
     public string Name { get; init; } = "";
@@ -40,7 +40,14 @@ internal static class GameInfoService
     // In memoria per sessione: elemento → informazioni (null = nessun gioco trovato, non riprovare)
     private static readonly Dictionary<string, Task<GameInfo?>> Pending = new();
 
-public static Task<GameInfo?> GetAsync(DockItem item)
+    public static async Task<GameInfo?> GetAsync(DockItem item)
+    {
+        var info = await LookupAsync(item);
+        if (!File.Exists(item.CustomCover)) return info;
+        return (info ?? new GameInfo { Name = item.Name }) with { CoverPath = item.CustomCover };
+    }
+
+    private static Task<GameInfo?> LookupAsync(DockItem item)
     {
         string key = $"{Loc.Language}|{item.Launch}|{item.Path}|{item.Name}";
         lock (Pending)
@@ -96,6 +103,30 @@ public static Task<GameInfo?> GetAsync(DockItem item)
 
     // ------------------------------------------------------------------ Steam
 
+    internal static async Task<string?> SteamCoverAsync(string appId)
+    {
+        string language = Loc.SteamLanguage;
+        string key = $"steam-{appId}-cover-{language}";
+        string? cached = await DownloadImageAsync(key, Array.Empty<string>());
+        if (cached != null) return cached;
+        var urls = new List<string>();
+        try
+        {
+            var common = await OnlineIcons.SteamMetadataAsync(appId);
+            var capsule = common.GetProperty("library_assets_full").GetProperty("library_capsule");
+            foreach (var lang in new[] { language, "english" }.Distinct())
+                foreach (var size in new[] { "image2x", "image" })
+                    if (capsule.TryGetProperty(size, out var images) && Str(images, lang) is { Length: > 0 } path)
+                        urls.Add($"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{appId}/{path}");
+        }
+        catch (Exception ex) { App.Log($"Steam cover {appId}: {ex.Message}"); }
+        return await DownloadImageAsync(key, urls) ?? await DownloadImageAsync($"steam-{appId}-cover", new[]
+        {
+            $"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900_2x.jpg",
+            $"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900.jpg"
+        });
+    }
+
     private static async Task<GameInfo?> FromSteamAsync(DockItem item)
     {
         string? appId = await OnlineIcons.FindSteamAppIdAsync(item);
@@ -116,11 +147,7 @@ public static Task<GameInfo?> GetAsync(DockItem item)
                           score.TryGetInt32(out int s) ? s : null;
         string date = data.TryGetProperty("release_date", out var rd) ? Str(rd, "date") : "";
 
-        var cover = DownloadImageAsync($"steam-{appId}-cover", new[]
-        {
-            $"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900_2x.jpg",
-            $"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900.jpg"
-        });
+        var cover = SteamCoverAsync(appId);
         var hero = DownloadImageAsync($"steam-{appId}-hero", new[]
         {
             $"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero.jpg",
